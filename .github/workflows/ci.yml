@@ -14,4 +14,4 @@ concurrency:
 
 jobs:
   driver:
-    uses: seuros/chaos/.github/workflows/driver-ci.yml@e1eef224b566e7a32555231974165d75355e32aa
+    uses: seuros/chaos/.github/workflows/driver-ci.yml@34826033d739c7a3955873f2bc96b35a3167694d
