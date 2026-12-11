@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.5](https://github.com/seuros/dictator/compare/dictator-v0.28.4...dictator-v0.28.5) (2026-12-11)
+
+
+### Bug Fixes
+
+* avoid locking ([b779421](https://github.com/seuros/dictator/commit/b7794211f6475ac5dbb2b805d8329574ad5f4e32))
+
 ## [0.28.4](https://github.com/seuros/dictator/compare/dictator-v0.28.3...dictator-v0.28.4) (2026-11-26)
 
 
