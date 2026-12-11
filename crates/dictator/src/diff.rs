@@ -236,6 +236,7 @@ fn canonicalize(path: &Utf8Path) -> Result<Utf8PathBuf> {
 fn git(args: &[String]) -> Result<String> {
     let output = Command::new("git")
         .args(args)
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .output()
         .context("failed to run `git`; is it installed and on PATH?")?;
 

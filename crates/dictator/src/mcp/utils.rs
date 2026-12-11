@@ -146,6 +146,9 @@ pub fn git_changed_files(
             "--no-renames",
             "-z",
         ])
+        // Read-only poll: don't refresh the index, or we race the user's
+        // own git commands for index.lock.
+        .env("GIT_OPTIONAL_LOCKS", "0")
         .output()
         .ok()?;
     if !status_out.status.success() {

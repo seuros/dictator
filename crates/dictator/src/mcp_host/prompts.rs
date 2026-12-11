@@ -43,6 +43,7 @@ impl DictatorPrompts {
     async fn pre_commit(&self, _ctx: Ctx<'_>, _args: Value) -> PromptResult {
         let staged = std::process::Command::new("git")
             .args(["diff", "--cached", "--name-only"])
+            .env("GIT_OPTIONAL_LOCKS", "0")
             .output()
             .map(|o| String::from_utf8_lossy(&o.stdout).to_string())
             .unwrap_or_default();
