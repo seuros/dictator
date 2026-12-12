@@ -670,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "dictator"
-version = "0.28.4"
+version = "0.28.5"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -703,7 +703,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-core"
-version = "0.28.4"
+version = "0.28.5"
 dependencies = [
  "anyhow",
  "camino",
@@ -722,21 +722,21 @@ dependencies = [
 
 [[package]]
 name = "dictator-coreboot"
-version = "0.28.4"
+version = "0.28.5"
 dependencies = [
  "dictator-decree-abi",
 ]
 
 [[package]]
 name = "dictator-decree-abi"
-version = "0.28.4"
+version = "0.28.5"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "dictator-freebsd"
-version = "0.28.4"
+version = "0.28.5"
 dependencies = [
  "dictator-decree-abi",
  "dictator-supreme",
@@ -746,7 +746,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-frontmatter"
-version = "0.28.4"
+version = "0.28.5"
 dependencies = [
  "dictator-core",
  "dictator-decree-abi",
@@ -756,7 +756,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-golang"
-version = "0.28.4"
+version = "0.28.5"
 dependencies = [
  "dictator-core",
  "dictator-decree-abi",
@@ -766,7 +766,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-python"
-version = "0.28.4"
+version = "0.28.5"
 dependencies = [
  "dictator-core",
  "dictator-decree-abi",
@@ -776,7 +776,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-ruby"
-version = "0.28.4"
+version = "0.28.5"
 dependencies = [
  "dictator-core",
  "dictator-decree-abi",
@@ -786,7 +786,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-rust"
-version = "0.28.4"
+version = "0.28.5"
 dependencies = [
  "dictator-core",
  "dictator-decree-abi",
@@ -796,7 +796,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-supreme"
-version = "0.28.4"
+version = "0.28.5"
 dependencies = [
  "dictator-core",
  "dictator-decree-abi",
@@ -805,7 +805,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-typescript"
-version = "0.28.4"
+version = "0.28.5"
 dependencies = [
  "dictator-core",
  "dictator-decree-abi",
