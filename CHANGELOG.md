@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.6](https://github.com/seuros/dictator/compare/dictator-v0.28.5...dictator-v0.28.6) (2026-12-13)
+
+
+### Bug Fixes
+
+* **deps:** move to rama 0.5 and mcp-host 0.30 ([b1599d7](https://github.com/seuros/dictator/commit/b1599d7af41310c41e20291af130147fc0774884))
+
 ## [0.28.5](https://github.com/seuros/dictator/compare/dictator-v0.28.4...dictator-v0.28.5) (2026-12-11)
 
 
