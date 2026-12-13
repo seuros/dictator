@@ -697,7 +697,7 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "dictator"
-version = "0.28.5"
+version = "0.28.6"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -730,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-core"
-version = "0.28.5"
+version = "0.28.6"
 dependencies = [
  "anyhow",
  "camino",
@@ -749,21 +749,21 @@ dependencies = [
 
 [[package]]
 name = "dictator-coreboot"
-version = "0.28.5"
+version = "0.28.6"
 dependencies = [
  "dictator-decree-abi",
 ]
 
 [[package]]
 name = "dictator-decree-abi"
-version = "0.28.5"
+version = "0.28.6"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "dictator-freebsd"
-version = "0.28.5"
+version = "0.28.6"
 dependencies = [
  "dictator-decree-abi",
  "dictator-supreme",
@@ -773,7 +773,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-frontmatter"
-version = "0.28.5"
+version = "0.28.6"
 dependencies = [
  "dictator-core",
  "dictator-decree-abi",
@@ -783,7 +783,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-golang"
-version = "0.28.5"
+version = "0.28.6"
 dependencies = [
  "dictator-core",
  "dictator-decree-abi",
@@ -793,7 +793,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-python"
-version = "0.28.5"
+version = "0.28.6"
 dependencies = [
  "dictator-core",
  "dictator-decree-abi",
@@ -803,7 +803,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-ruby"
-version = "0.28.5"
+version = "0.28.6"
 dependencies = [
  "dictator-core",
  "dictator-decree-abi",
@@ -813,7 +813,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-rust"
-version = "0.28.5"
+version = "0.28.6"
 dependencies = [
  "dictator-core",
  "dictator-decree-abi",
@@ -823,7 +823,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-supreme"
-version = "0.28.5"
+version = "0.28.6"
 dependencies = [
  "dictator-core",
  "dictator-decree-abi",
@@ -832,7 +832,7 @@ dependencies = [
 
 [[package]]
 name = "dictator-typescript"
-version = "0.28.5"
+version = "0.28.6"
 dependencies = [
  "dictator-core",
  "dictator-decree-abi",
