@@ -47,6 +47,13 @@ fn tool_names(result: &Value) -> Vec<&str> {
 }
 
 async fn start_server(workspace: &Path) -> (Child, ChildStdin, BufReader<ChildStdout>) {
+    start_server_as(workspace, json!({})).await
+}
+
+async fn start_server_as(
+    workspace: &Path,
+    capabilities: Value,
+) -> (Child, ChildStdin, BufReader<ChildStdout>) {
     std::fs::write(workspace.join(".dictate.toml"), "[decree.supreme]\n").unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_dictator"))
         .arg("mcp")
@@ -66,7 +73,7 @@ async fn start_server(workspace: &Path) -> (Child, ChildStdin, BufReader<ChildSt
         "initialize",
         json!({
             "protocolVersion": "2025-11-25",
-            "capabilities": {},
+            "capabilities": capabilities,
             "clientInfo": {"name": "stdio-regression", "version": "1"}
         }),
     )
@@ -112,6 +119,259 @@ async fn watch_and_unwatch_swap_the_session_catalog() {
     assert!(!tool_names(&tools).contains(&"stalint_unwatch"));
     child.kill().await.unwrap();
     child.wait().await.unwrap();
+}
+
+#[tokio::test]
+async fn watch_and_unwatch_swap_the_catalog_of_a_stateless_client() {
+    let workspace = tempfile::tempdir().unwrap();
+    std::fs::write(workspace.path().join("probe.txt"), "clean\n").unwrap();
+    let (mut child, mut input, mut output) = start_server(workspace.path()).await;
+    let meta = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {}
+    });
+    let tools = request(
+        &mut input,
+        &mut output,
+        2,
+        "tools/list",
+        json!({"_meta": meta}),
+    )
+    .await;
+    assert!(tool_names(&tools).contains(&"stalint_watch"));
+    assert!(!tool_names(&tools).contains(&"stalint_unwatch"));
+    let watched = request(
+        &mut input,
+        &mut output,
+        3,
+        "tools/call",
+        json!({
+            "name": "stalint_watch",
+            "arguments": {"paths": ["probe.txt"]},
+            "_meta": meta
+        }),
+    )
+    .await;
+    assert_ne!(watched["isError"], true, "{watched}");
+    let tools = request(
+        &mut input,
+        &mut output,
+        4,
+        "tools/list",
+        json!({"_meta": meta}),
+    )
+    .await;
+    assert!(!tool_names(&tools).contains(&"stalint_watch"));
+    assert!(tool_names(&tools).contains(&"stalint_unwatch"));
+    let stopped = request(
+        &mut input,
+        &mut output,
+        5,
+        "tools/call",
+        json!({"name": "stalint_unwatch", "arguments": {}, "_meta": meta}),
+    )
+    .await;
+    assert_ne!(stopped["isError"], true, "{stopped}");
+    let tools = request(
+        &mut input,
+        &mut output,
+        6,
+        "tools/list",
+        json!({"_meta": meta}),
+    )
+    .await;
+    assert!(tool_names(&tools).contains(&"stalint_watch"));
+    assert!(!tool_names(&tools).contains(&"stalint_unwatch"));
+    child.kill().await.unwrap();
+    child.wait().await.unwrap();
+}
+
+const DIRTY: &str = "x   \n";
+
+async fn stateless_fix(
+    input: &mut ChildStdin,
+    output: &mut BufReader<ChildStdout>,
+    id: u64,
+    capabilities: Value,
+    resume: Option<(&Value, Value)>,
+) -> Value {
+    let mut params = json!({
+        "name": "dictator",
+        "arguments": {},
+        "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientCapabilities": capabilities
+        }
+    });
+    if let Some((asked, answers)) = resume {
+        params["requestState"] = asked["requestState"].clone();
+        params["inputResponses"] = answers;
+    }
+    request(input, output, id, "tools/call", params).await
+}
+
+#[tokio::test]
+async fn stateless_fix_waits_for_the_confirmation_it_asked_for() {
+    let elicitation = json!({"elicitation": {"form": {}}});
+    let accept = json!({"action": "accept", "content": {"approve": true}});
+    for (answer, fixed) in [(accept, true), (json!({"action": "decline"}), false)] {
+        let workspace = tempfile::tempdir().unwrap();
+        let probe = workspace.path().join("probe.txt");
+        std::fs::write(&probe, DIRTY).unwrap();
+        let (_child, mut input, mut output) = start_server(workspace.path()).await;
+        let asked = stateless_fix(&mut input, &mut output, 2, elicitation.clone(), None).await;
+        assert_eq!(asked["resultType"], "input_required", "{asked}");
+        assert!(asked["inputRequests"]["confirm"].is_object(), "{asked}");
+        assert_eq!(std::fs::read_to_string(&probe).unwrap(), DIRTY);
+        let resume = Some((&asked, json!({"confirm": answer})));
+        let result = stateless_fix(&mut input, &mut output, 3, elicitation.clone(), resume).await;
+        assert_eq!(result["isError"] == true, !fixed, "{result}");
+        assert_eq!(std::fs::read_to_string(&probe).unwrap() != DIRTY, fixed);
+    }
+}
+
+#[tokio::test]
+async fn stateless_fix_refuses_an_approval_of_other_violations() {
+    let elicitation = json!({"elicitation": {"form": {}}});
+    let workspace = tempfile::tempdir().unwrap();
+    let probe = workspace.path().join("probe.txt");
+    std::fs::write(&probe, DIRTY).unwrap();
+    let (_child, mut input, mut output) = start_server(workspace.path()).await;
+    let asked = stateless_fix(&mut input, &mut output, 2, elicitation.clone(), None).await;
+    assert_eq!(asked["resultType"], "input_required", "{asked}");
+    let changed = DIRTY.repeat(2);
+    std::fs::write(&probe, &changed).unwrap();
+    let accept = json!({"action": "accept", "content": {"approve": true}});
+    let resume = Some((&asked, json!({"confirm": accept})));
+    let result = stateless_fix(&mut input, &mut output, 3, elicitation, resume).await;
+    assert_eq!(result["isError"], true, "{result}");
+    assert_eq!(std::fs::read_to_string(&probe).unwrap(), changed);
+}
+
+#[tokio::test]
+async fn stateless_fix_refuses_an_approval_of_another_file() {
+    let elicitation = json!({"elicitation": {"form": {}}});
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path().canonicalize().unwrap();
+    let git = std::process::Command::new("git")
+        .args(["init", "--quiet"])
+        .current_dir(&root)
+        .status()
+        .unwrap();
+    assert!(git.success());
+    std::fs::create_dir_all(root.join(".git/info")).unwrap();
+    std::fs::write(root.join(".git/info/exclude"), ".dictate.toml\n").unwrap();
+    std::fs::write(root.join("a.txt"), DIRTY).unwrap();
+    let (_child, mut input, mut output) = start_server(&root).await;
+    let asked = stateless_fix(&mut input, &mut output, 2, elicitation.clone(), None).await;
+    assert_eq!(asked["resultType"], "input_required", "{asked}");
+    let message = asked["inputRequests"]["confirm"]["params"]["message"].as_str();
+    assert!(message.unwrap().contains("a.txt"), "{asked}");
+    std::fs::rename(root.join("a.txt"), root.join("b.txt")).unwrap();
+    let accept = json!({"confirm": {"action": "accept", "content": {"approve": true}}});
+    let result = stateless_fix(
+        &mut input,
+        &mut output,
+        3,
+        elicitation,
+        Some((&asked, accept)),
+    )
+    .await;
+    assert_eq!(result["isError"], true, "{result}");
+    assert_eq!(std::fs::read_to_string(root.join("b.txt")).unwrap(), DIRTY);
+}
+
+#[tokio::test]
+async fn stateless_fix_asks_roots_once_then_the_confirmation() {
+    let capabilities = json!({"roots": {}, "elicitation": {"form": {}}});
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path().canonicalize().unwrap();
+    std::fs::write(root.join("probe.txt"), DIRTY).unwrap();
+    let (_child, mut input, mut output) = start_server(&root).await;
+    let asked = stateless_fix(&mut input, &mut output, 2, capabilities.clone(), None).await;
+    assert_eq!(
+        asked["inputRequests"]["roots"]["method"], "roots/list",
+        "{asked}"
+    );
+    let roots = json!({"roots": {"roots": [{"uri": format!("file://{}", root.display())}]}});
+    let resume = Some((&asked, roots));
+    let asked = stateless_fix(&mut input, &mut output, 3, capabilities.clone(), resume).await;
+    assert!(asked["inputRequests"]["roots"].is_null(), "{asked}");
+    assert!(asked["inputRequests"]["confirm"].is_object(), "{asked}");
+    let accept = json!({"confirm": {"action": "accept", "content": {"approve": true}}});
+    let resume = Some((&asked, accept));
+    let result = stateless_fix(&mut input, &mut output, 4, capabilities, resume).await;
+    assert_ne!(result["isError"], true, "{result}");
+    assert!(result["inputRequests"].is_null(), "{result}");
+    assert_ne!(
+        std::fs::read_to_string(root.join("probe.txt")).unwrap(),
+        DIRTY
+    );
+}
+
+#[tokio::test]
+async fn stateless_fix_runs_unconfirmed_for_a_client_without_elicitation() {
+    let workspace = tempfile::tempdir().unwrap();
+    let probe = workspace.path().join("probe.txt");
+    std::fs::write(&probe, DIRTY).unwrap();
+    let (_child, mut input, mut output) = start_server(workspace.path()).await;
+    let result = stateless_fix(&mut input, &mut output, 2, json!({}), None).await;
+    assert_ne!(result["isError"], true, "{result}");
+    assert_ne!(result["resultType"], "input_required", "{result}");
+    assert_ne!(std::fs::read_to_string(&probe).unwrap(), DIRTY);
+}
+
+#[tokio::test]
+async fn session_fix_asks_roots_once_then_the_confirmation() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path().canonicalize().unwrap();
+    std::fs::write(root.join("probe.txt"), DIRTY).unwrap();
+    let capabilities = json!({"roots": {}, "elicitation": {"form": {}}});
+    let (_child, mut input, mut output) = start_server_as(&root, capabilities).await;
+    let call = json!({
+        "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "dictator", "arguments": {}}
+    });
+    input
+        .write_all(format!("{call}\n").as_bytes())
+        .await
+        .unwrap();
+    let mut asked = Vec::new();
+    let result = tokio::time::timeout(Duration::from_secs(15), async {
+        loop {
+            let mut line = String::new();
+            assert!(output.read_line(&mut line).await.unwrap() > 0);
+            let mut message: Value = serde_json::from_str(&line).unwrap();
+            let answer = match message["method"].as_str() {
+                Some("roots/list") => {
+                    json!({"roots": [{"uri": format!("file://{}", root.display())}]})
+                }
+                Some("elicitation/create") => {
+                    assert_eq!(
+                        std::fs::read_to_string(root.join("probe.txt")).unwrap(),
+                        DIRTY
+                    );
+                    json!({"action": "accept", "content": {"approve": true}})
+                }
+                _ if message["id"] == 2 => return message["result"].take(),
+                _ => continue,
+            };
+            asked.push(message["method"].as_str().unwrap().to_owned());
+            let reply = json!({"jsonrpc": "2.0", "id": message["id"], "result": answer});
+            input
+                .write_all(format!("{reply}\n").as_bytes())
+                .await
+                .unwrap();
+        }
+    })
+    .await
+    .expect("MCP response timed out");
+    assert_ne!(result["isError"], true, "{result}");
+    assert_eq!(asked, ["roots/list", "elicitation/create"]);
+    assert_ne!(
+        std::fs::read_to_string(root.join("probe.txt")).unwrap(),
+        DIRTY
+    );
 }
 
 #[tokio::test]

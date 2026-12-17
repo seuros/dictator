@@ -13,6 +13,7 @@ use super::{extract_tool_result, result_output};
 /// Unwatch files
 pub struct StalintUnwatchTool {
     pub state: Arc<Mutex<ServerState>>,
+    pub broadcaster: Broadcaster,
 }
 
 impl Tool for StalintUnwatchTool {
@@ -33,7 +34,7 @@ impl Tool for StalintUnwatchTool {
     }
 
     fn is_visible(&self, _ctx: &VisibilityContext) -> bool {
-        config_exists()
+        config_exists() && self.state.lock().unwrap().is_watching
     }
 
     fn execute<'a>(&'a self, ctx: ExecutionContext<'a>) -> ToolFuture<'a> {
@@ -43,11 +44,7 @@ impl Tool for StalintUnwatchTool {
             let response = handle_stalint_unwatch(Value::Null, Arc::clone(&self.state));
             let result = extract_tool_result(response, "stalint_unwatch")?;
 
-            // Swap tools: hide unwatch, show watch
-            ctx.session.batch(|batch| {
-                batch.remove_tool("stalint_unwatch");
-                batch.unhide_tool("stalint_watch");
-            });
+            self.broadcaster.broadcast(ListChanged::Tools);
 
             ctx.logger
                 .info("Watch stopped. stalint_watch now available.");

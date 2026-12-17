@@ -8,11 +8,12 @@ use crate::mcp::handlers::handle_stalint_watch;
 use crate::mcp::state::ServerState;
 use crate::mcp_host::config_exists;
 
-use super::{extract_tool_result, result_output, stalint_unwatch::StalintUnwatchTool};
+use super::{extract_tool_result, result_output};
 
 /// Watch files for structural changes
 pub struct StalintWatchTool {
     pub state: Arc<Mutex<ServerState>>,
+    pub broadcaster: Broadcaster,
 }
 
 impl Tool for StalintWatchTool {
@@ -35,7 +36,7 @@ impl Tool for StalintWatchTool {
     }
 
     fn is_visible(&self, _ctx: &VisibilityContext) -> bool {
-        config_exists()
+        config_exists() && !self.state.lock().unwrap().is_watching
     }
 
     fn execute<'a>(&'a self, ctx: ExecutionContext<'a>) -> ToolFuture<'a> {
@@ -50,16 +51,7 @@ impl Tool for StalintWatchTool {
             );
             let result = extract_tool_result(response, "stalint_watch")?;
 
-            // Swap tools: hide watch, show unwatch
-            ctx.session
-                .batch(|batch| {
-                    batch.add_tool(Arc::new(StalintUnwatchTool {
-                        state: Arc::clone(&self.state),
-                    }))?;
-                    batch.hide_tool("stalint_watch");
-                    Ok::<_, ToolRegistrationError>(())
-                })
-                .map_err(|error| ToolError::Internal(error.to_string()))?;
+            self.broadcaster.broadcast(ListChanged::Tools);
 
             ctx.logger
                 .info("Watch started. stalint_unwatch now available.");

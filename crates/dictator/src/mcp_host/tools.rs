@@ -5,12 +5,14 @@ mod stalint_unwatch;
 mod stalint_watch;
 
 pub use occupy::OccupyTool;
+pub use stalint_unwatch::StalintUnwatchTool;
 pub use stalint_watch::StalintWatchTool;
 
 use mcp_host::prelude::*;
-use mcp_host::protocol::types::JsonRpcResponse;
-use mcp_host::server::multiplexer::Confirmation;
+use mcp_host::protocol::elicitation::ElicitationSchema;
+use mcp_host::protocol::types::{ElicitationAction, InputRequest, JsonRpcResponse};
 use serde_json::Value;
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
 use crate::mcp::handlers::{handle_dictator, handle_stalint};
@@ -20,6 +22,17 @@ use crate::mcp_host::config_exists;
 
 const NO_ROOTS_MESSAGE: &str =
     "No workspace roots configured. Tools hidden until roots are available.";
+const NO_ROOTS_STATELESS_MESSAGE: &str =
+    "No workspace roots configured. Configure a root or pass `workspace`.";
+const SHOWN_PATHS: usize = 20;
+const ROOTS: &str = "roots";
+const CONFIRM: &str = "confirm";
+
+#[derive(serde::Serialize, serde::Deserialize)]
+enum Asked {
+    Roots,
+    Confirmation { dirs: Vec<String>, shown: u64 },
+}
 
 /// Arguments for the stalint tool
 #[derive(Debug, Default, serde::Deserialize, schemars::JsonSchema)]
@@ -57,52 +70,16 @@ fn validate_workspace(workspace: Option<&str>) -> Result<Option<String>, ToolErr
     Ok(Some(canonical.to_string_lossy().into_owned()))
 }
 
-/// Resolve the lint/fix scope from client roots or CWD, narrowed to uncommitted files
-/// wherever the resolved directory sits inside a git repo.
-///
-/// - Client advertises roots capability → request roots list
-///   - Non-empty → use root URIs converted to filesystem paths
-///   - Empty → return `None` (caller should hide tools and bail out)
-/// - Client has no roots capability → use CWD
-/// - Each resolved directory that's inside a git repo is replaced by its uncommitted
-///   (staged/unstaged/untracked) file list; directories outside a repo are kept as-is,
-///   preserving the old whole-tree behavior there.
-/// - Returns `Some(vec![])` when every resolved directory is a clean git repo — callers
-///   must treat that as "nothing to do", not as "no scope, so scan everything".
-async fn resolve_paths(
-    ctx: &Ctx<'_>,
-    scope: GitScope,
-    workspace: Option<&str>,
-) -> Option<Vec<String>> {
-    const ROOTS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-
-    fn cwd_fallback() -> Option<Vec<String>> {
-        std::env::current_dir()
-            .ok()
-            .map(|p| vec![p.to_string_lossy().to_string()])
+/// The directories to lint or fix: the workspace override, else the client's roots, else
+/// CWD. `None` when the client has roots and was not asked for them yet; empty when it
+/// answered with no roots, which callers treat as "unavailable".
+fn scope_dirs(ctx: &Ctx<'_>, workspace: Option<&str>, answers: &Answers) -> Option<Vec<String>> {
+    if let Some(ws) = workspace {
+        return Some(vec![ws.to_string()]);
     }
-
-    let dirs = if let Some(ws) = workspace {
-        vec![ws.to_string()]
-    } else if ctx.supports_roots() {
-        let requester = ctx.client_requester();
-        let roots = match requester {
-            None => None,
-            Some(requester) => {
-                match tokio::time::timeout(ROOTS_TIMEOUT, requester.request_roots(None)).await {
-                    Ok(Ok(roots)) => Some(roots),
-                    // Request errored or timed out: client claims roots support but
-                    // didn't deliver, so don't hang or lint the whole workspace —
-                    // fall back to cwd instead of bailing to "scan everything".
-                    Ok(Err(_)) | Err(_) => None,
-                }
-            }
-        };
-
-        match roots {
-            // Client answered with an explicit empty list: no scope, caller must bail.
-            Some(roots) if roots.is_empty() => return None,
-            Some(roots) => roots
+    match answers.roots(ROOTS) {
+        Some(roots) => Some(
+            roots
                 .iter()
                 .map(|r| {
                     // Strip file:// or file:/// prefix; leave other URIs as-is
@@ -113,15 +90,35 @@ async fn resolve_paths(
                     }
                 })
                 .collect(),
-            None => cwd_fallback()?,
-        }
-    } else {
-        cwd_fallback()?
-    };
+        ),
+        None if ctx.supports_roots() => None,
+        None => Some(
+            std::env::current_dir()
+                .ok()
+                .map(|p| p.to_string_lossy().to_string())
+                .into_iter()
+                .collect(),
+        ),
+    }
+}
+
+/// Narrow `dirs` to uncommitted files wherever a directory sits inside a git repo.
+///
+/// - Each directory inside a git repo is replaced by its uncommitted
+///   (staged/unstaged/untracked) file list; directories outside a repo are kept as-is,
+///   preserving the old whole-tree behavior there.
+/// - Returns `None` when there is no directory to scope to (caller should hide tools and
+///   bail out).
+/// - Returns `Some(vec![])` when every directory is a clean git repo — callers must treat
+///   that as "nothing to do", not as "no scope, so scan everything".
+fn changed_paths(dirs: &[String], scope: GitScope) -> Option<Vec<String>> {
+    if dirs.is_empty() {
+        return None;
+    }
 
     let mut scoped = Vec::new();
     let mut any_git = false;
-    for dir in &dirs {
+    for dir in dirs {
         match git_changed_files(std::path::Path::new(dir), scope) {
             Some(files) => {
                 any_git = true;
@@ -131,7 +128,43 @@ async fn resolve_paths(
         }
     }
 
-    Some(if any_git { scoped } else { dirs })
+    Some(if any_git { scoped } else { dirs.to_vec() })
+}
+
+async fn resolve_paths(
+    ctx: &Ctx<'_>,
+    scope: GitScope,
+    workspace: Option<&str>,
+) -> Result<Option<Vec<String>>, ToolError> {
+    drive(ctx, |_: Option<()>, answers| async move {
+        Ok(match scope_dirs(ctx, workspace, &answers) {
+            Some(dirs) => Step::Done(changed_paths(&dirs, scope)),
+            None => Step::ask((), ROOTS, InputRequest::Roots),
+        })
+    })
+    .await
+}
+
+fn no_roots_message(ctx: &Ctx<'_>) -> &'static str {
+    if ctx.session.is_stateless() {
+        NO_ROOTS_STATELESS_MESSAGE
+    } else {
+        NO_ROOTS_MESSAGE
+    }
+}
+
+fn confirmed(answers: &Answers) -> Result<(), ToolError> {
+    let Some(answer) = answers.elicitation(CONFIRM) else {
+        return Err(ToolError::Execution("confirmation unavailable".into()));
+    };
+    let approved = answer
+        .content
+        .and_then(|content| content.get("approve")?.as_bool());
+    match answer.action {
+        ElicitationAction::Accept if approved == Some(true) => Ok(()),
+        ElicitationAction::Cancel => Err(ToolError::Execution("confirmation cancelled".into())),
+        _ => Err(ToolError::Execution("confirmation declined".into())),
+    }
 }
 
 pub(super) fn extract_tool_result(
@@ -195,7 +228,7 @@ impl DictatorTools {
         } else {
             GitScope::Uncommitted
         };
-        let paths = match resolve_paths(&ctx, scope, workspace.as_deref()).await {
+        let paths = match resolve_paths(&ctx, scope, workspace.as_deref()).await? {
             Some(p) => p,
             None => {
                 // Client supports roots but returned empty — hide both tools
@@ -205,7 +238,7 @@ impl DictatorTools {
                 });
                 return result_output(serde_json::json!({
                     "status": "unavailable",
-                    "message": NO_ROOTS_MESSAGE
+                    "message": no_roots_message(&ctx)
                 }));
             }
         };
@@ -277,65 +310,75 @@ impl DictatorTools {
         }
 
         let workspace = validate_workspace(params.0.workspace.as_deref())?;
-        let paths = match resolve_paths(&ctx, GitScope::Uncommitted, workspace.as_deref()).await {
-            Some(p) => p,
-            None => {
+        let (ctx, workspace) = (&ctx, workspace.as_deref());
+        drive(ctx, |at: Option<Asked>, answers| async move {
+            let (dirs, approved) = match at {
+                Some(Asked::Confirmation { dirs, shown }) => (dirs, Some(shown)),
+                _ => match scope_dirs(ctx, workspace, &answers) {
+                    Some(dirs) => (dirs, None),
+                    None => return Ok(Step::ask(Asked::Roots, ROOTS, InputRequest::Roots)),
+                },
+            };
+            let Some(paths) = changed_paths(&dirs, GitScope::Uncommitted) else {
                 // Client supports roots but returned empty — hide both tools
                 ctx.session.batch(|batch| {
                     batch.hide_tool("stalint");
                     batch.hide_tool("dictator");
                 });
-                return result_output(serde_json::json!({
+                return Ok(Step::Done(result_output(serde_json::json!({
                     "status": "unavailable",
-                    "message": NO_ROOTS_MESSAGE
-                }));
+                    "message": no_roots_message(ctx)
+                }))?));
+            };
+
+            if paths.is_empty() {
+                return Ok(Step::Done(result_output(serde_json::json!({
+                    "status": "clean",
+                    "fixed": []
+                }))?));
             }
-        };
 
-        if paths.is_empty() {
-            return result_output(serde_json::json!({
-                "status": "clean",
-                "fixed": []
-            }));
-        }
-
-        if let Some(requester) = ctx.client_requester()
-            && requester.supports_elicitation()
-        {
-            let lint_summary = {
-                let args = Some(serde_json::json!({ "paths": paths, "workspace": workspace }));
-                let response = handle_stalint(Value::Null, args, Arc::clone(&self.state), None);
-                response
+            let args = Some(serde_json::json!({ "paths": paths, "workspace": workspace }));
+            if approved.is_some() || ctx.supports_elicitation() {
+                let response =
+                    handle_stalint(Value::Null, args.clone(), Arc::clone(&self.state), None);
+                let lint_summary = response
                     .result
                     .and_then(|r| serde_json::to_string_pretty(&r).ok())
-                    .unwrap_or_else(|| "unknown violations".to_string())
-            };
-            let message = format!(
-                "dictator will auto-fix the following \
-                 violations:\n\n{lint_summary}\n\nConfirm?"
-            );
+                    .unwrap_or_else(|| "unknown violations".to_string());
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                (&paths, &lint_summary).hash(&mut hasher);
+                let shown = hasher.finish();
 
-            match requester
-                .request_confirmation(message, None)
-                .await
-                .map_err(|e| ToolError::Execution(e.to_string()))?
-            {
-                Confirmation::Approved => {}
-                Confirmation::Unavailable => {
-                    return Err(ToolError::Execution("confirmation unavailable".into()));
-                }
-                Confirmation::Declined => {
-                    return Err(ToolError::Execution("confirmation declined".into()));
-                }
-                Confirmation::Cancelled => {
-                    return Err(ToolError::Execution("confirmation cancelled".into()));
+                let Some(approved) = approved else {
+                    let mut files = paths[..paths.len().min(SHOWN_PATHS)].join("\n");
+                    if paths.len() > SHOWN_PATHS {
+                        files.push_str(&format!("\n... and {} more", paths.len() - SHOWN_PATHS));
+                    }
+                    let message = format!(
+                        "dictator will auto-fix the following violations:\n\n\
+                         {lint_summary}\n\nin:\n\n{files}\n\nConfirm?"
+                    );
+                    let schema = ElicitationSchema::confirm_with_field("approve");
+                    let checkpoint = Asked::Confirmation { dirs, shown };
+                    return Ok(Step::ask(checkpoint, CONFIRM, form(message, &schema)));
+                };
+                confirmed(&answers)?;
+                // A checkpoint is replayable: the approval only covers what was shown.
+                if approved != shown {
+                    return Err(ToolError::Execution(
+                        "files or violations changed since they were confirmed; \
+                         call dictator again"
+                            .into(),
+                    ));
                 }
             }
-        }
 
-        let args = Some(serde_json::json!({ "paths": paths, "workspace": workspace }));
-        let response = handle_dictator(Value::Null, args, Arc::clone(&self.state), ctx.progress());
-        let result = extract_tool_result(response, "dictator")?;
-        result_output(result)
+            let response =
+                handle_dictator(Value::Null, args, Arc::clone(&self.state), ctx.progress());
+            let result = extract_tool_result(response, "dictator")?;
+            Ok(Step::Done(result_output(result)?))
+        })
+        .await
     }
 }

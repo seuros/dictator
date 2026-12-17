@@ -14,7 +14,7 @@ use crate::mcp::utils::{GitScope, files_fingerprint, git_changed_files, log_to_f
 use super::instructions;
 use super::prompts::DictatorPrompts;
 use super::resources::DictatorResources;
-use super::tools::{DictatorTools, OccupyTool, StalintWatchTool};
+use super::tools::{DictatorTools, OccupyTool, StalintUnwatchTool, StalintWatchTool};
 
 /// Run the MCP server with mcp-host framework
 pub fn run() -> Result<()> {
@@ -52,10 +52,17 @@ async fn run_async() -> Result<()> {
         state: Arc::clone(&watcher_state),
     });
     server.register_router(DictatorTools::router()?, tools)?;
+    let registry = server.tool_registry();
+    registry.set_tool_asks("stalint", asking(false, false, true).optional());
+    registry.set_tool_asks("dictator", asking(true, false, true).optional());
 
-    // Stateful tools use session batches and gated list-change broadcasts.
     server.tool_registry().register(StalintWatchTool {
         state: Arc::clone(&watcher_state),
+        broadcaster: server.broadcaster(),
+    })?;
+    server.tool_registry().register(StalintUnwatchTool {
+        state: Arc::clone(&watcher_state),
+        broadcaster: server.broadcaster(),
     })?;
     server.tool_registry().register(OccupyTool {
         state: Arc::clone(&watcher_state),
