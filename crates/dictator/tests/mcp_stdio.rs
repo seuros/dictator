@@ -282,6 +282,48 @@ async fn stateless_fix_refuses_an_approval_of_another_file() {
 }
 
 #[tokio::test]
+async fn stateless_fix_covers_the_files_and_violations_past_the_preview() {
+    let elicitation = json!({"elicitation": {"form": {}}});
+    let accept = json!({"confirm": {"action": "accept", "content": {"approve": true}}});
+    let first_page = DIRTY.repeat(10);
+    for change in ["none", "rename", "rewrite"] {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        std::fs::write(root.join("a.txt"), &first_page).unwrap();
+        std::fs::write(root.join("y.txt"), DIRTY).unwrap();
+        let (_child, mut input, mut output) = start_server(&root).await;
+        let asked = stateless_fix(&mut input, &mut output, 2, elicitation.clone(), None).await;
+        let message = asked["inputRequests"]["confirm"]["params"]["message"].as_str();
+        let message = message.unwrap_or_else(|| panic!("{asked}"));
+        assert!(message.contains("\"total\": 11"), "{message}");
+        assert!(message.contains("\"returned\": 10"), "{message}");
+        assert!(
+            message.contains("a.txt") && message.contains("y.txt"),
+            "{message}"
+        );
+        let last = if change == "rename" { "z.txt" } else { "y.txt" };
+        let after = if change == "rewrite" {
+            "\nx   \n"
+        } else {
+            DIRTY
+        };
+        std::fs::rename(root.join("y.txt"), root.join(last)).unwrap();
+        std::fs::write(root.join(last), after).unwrap();
+        let resume = Some((&asked, accept.clone()));
+        let result = stateless_fix(&mut input, &mut output, 3, elicitation.clone(), resume).await;
+        assert_eq!(
+            result["isError"] == true,
+            change != "none",
+            "{change}: {result}"
+        );
+        let fixed =
+            |file: &str, dirty: &str| std::fs::read_to_string(root.join(file)).unwrap() != dirty;
+        assert_eq!(fixed("a.txt", &first_page), change == "none", "{change}");
+        assert_eq!(fixed(last, after), change == "none", "{change}");
+    }
+}
+
+#[tokio::test]
 async fn stateless_fix_asks_roots_once_then_the_confirmation() {
     let capabilities = json!({"roots": {}, "elicitation": {"form": {}}});
     let workspace = tempfile::tempdir().unwrap();
@@ -372,6 +414,62 @@ async fn session_fix_asks_roots_once_then_the_confirmation() {
         std::fs::read_to_string(root.join("probe.txt")).unwrap(),
         DIRTY
     );
+}
+
+#[tokio::test]
+async fn session_without_a_roots_answer_falls_back_to_the_working_directory() {
+    for (tool, silent) in [("stalint", false), ("dictator", false), ("stalint", true)] {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        std::fs::write(root.join("probe.txt"), DIRTY).unwrap();
+        let (_child, mut input, mut output) = start_server_as(&root, json!({"roots": {}})).await;
+        let call = json!({
+            "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+            "params": {"name": tool, "arguments": {}}
+        });
+        input
+            .write_all(format!("{call}\n").as_bytes())
+            .await
+            .unwrap();
+        let mut asked = 0;
+        let result = tokio::time::timeout(Duration::from_secs(15), async {
+            loop {
+                let mut line = String::new();
+                assert!(output.read_line(&mut line).await.unwrap() > 0);
+                let mut message: Value = serde_json::from_str(&line).unwrap();
+                if message["id"] == 2 && message["method"].is_null() {
+                    return message["result"].take();
+                }
+                if message["method"] != "roots/list" {
+                    continue;
+                }
+                asked += 1;
+                if !silent {
+                    let reply = json!({
+                        "jsonrpc": "2.0", "id": message["id"],
+                        "error": {"code": -32603, "message": "no roots today"}
+                    });
+                    input
+                        .write_all(format!("{reply}\n").as_bytes())
+                        .await
+                        .unwrap();
+                }
+            }
+        })
+        .await
+        .expect("MCP response timed out");
+        assert_eq!(asked, 1, "{tool}");
+        assert_ne!(result["isError"], true, "{tool}: {result}");
+        let fixed = std::fs::read_to_string(root.join("probe.txt")).unwrap() != DIRTY;
+        if tool == "dictator" {
+            assert!(fixed, "{result}");
+        } else {
+            assert!(
+                result.to_string().contains("trailing-whitespace"),
+                "{result}"
+            );
+        }
+    }
 }
 
 #[tokio::test]

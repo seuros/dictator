@@ -16,8 +16,8 @@ use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 
 use crate::mcp::handlers::{handle_dictator, handle_stalint};
-use crate::mcp::state::ServerState;
-use crate::mcp::utils::{GitScope, git_changed_files};
+use crate::mcp::state::{DEFAULT_STALINT_LIMIT, ServerState};
+use crate::mcp::utils::{GitScope, collect_files, git_changed_files};
 use crate::mcp_host::config_exists;
 
 const NO_ROOTS_MESSAGE: &str =
@@ -26,11 +26,12 @@ const NO_ROOTS_STATELESS_MESSAGE: &str =
     "No workspace roots configured. Configure a root or pass `workspace`.";
 const SHOWN_PATHS: usize = 20;
 const ROOTS: &str = "roots";
+const ROOTS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 const CONFIRM: &str = "confirm";
 
 #[derive(serde::Serialize, serde::Deserialize)]
 enum Asked {
-    Roots,
+    Roots { confirm: bool },
     Confirmation { dirs: Vec<String>, shown: u64 },
 }
 
@@ -71,9 +72,15 @@ fn validate_workspace(workspace: Option<&str>) -> Result<Option<String>, ToolErr
 }
 
 /// The directories to lint or fix: the workspace override, else the client's roots, else
-/// CWD. `None` when the client has roots and was not asked for them yet; empty when it
-/// answered with no roots, which callers treat as "unavailable".
-fn scope_dirs(ctx: &Ctx<'_>, workspace: Option<&str>, answers: &Answers) -> Option<Vec<String>> {
+/// CWD. `None` when the client has roots and was not `asked` for them yet; empty when it
+/// answered with no roots, which callers treat as "unavailable". A client that was asked
+/// and failed or stayed silent gets CWD.
+fn scope_dirs(
+    ctx: &Ctx<'_>,
+    workspace: Option<&str>,
+    answers: &Answers,
+    asked: bool,
+) -> Option<Vec<String>> {
     if let Some(ws) = workspace {
         return Some(vec![ws.to_string()]);
     }
@@ -91,7 +98,7 @@ fn scope_dirs(ctx: &Ctx<'_>, workspace: Option<&str>, answers: &Answers) -> Opti
                 })
                 .collect(),
         ),
-        None if ctx.supports_roots() => None,
+        None if !asked && ctx.supports_roots() => None,
         None => Some(
             std::env::current_dir()
                 .ok()
@@ -136,10 +143,10 @@ async fn resolve_paths(
     scope: GitScope,
     workspace: Option<&str>,
 ) -> Result<Option<Vec<String>>, ToolError> {
-    drive(ctx, |_: Option<()>, answers| async move {
-        Ok(match scope_dirs(ctx, workspace, &answers) {
+    drive(ctx, |at: Option<()>, answers| async move {
+        Ok(match scope_dirs(ctx, workspace, &answers, at.is_some()) {
             Some(dirs) => Step::Done(changed_paths(&dirs, scope)),
-            None => Step::ask((), ROOTS, InputRequest::Roots),
+            None => Step::ask((), ROOTS, InputRequest::Roots).best_effort(ROOTS, ROOTS_TIMEOUT),
         })
     })
     .await
@@ -312,12 +319,21 @@ impl DictatorTools {
         let workspace = validate_workspace(params.0.workspace.as_deref())?;
         let (ctx, workspace) = (&ctx, workspace.as_deref());
         drive(ctx, |at: Option<Asked>, answers| async move {
-            let (dirs, approved) = match at {
-                Some(Asked::Confirmation { dirs, shown }) => (dirs, Some(shown)),
-                _ => match scope_dirs(ctx, workspace, &answers) {
-                    Some(dirs) => (dirs, None),
-                    None => return Ok(Step::ask(Asked::Roots, ROOTS, InputRequest::Roots)),
-                },
+            let (dirs, approved, confirm) = match at {
+                Some(Asked::Confirmation { dirs, shown }) => (dirs, Some(shown), true),
+                at => {
+                    // Owed since the call began, whatever its retries declare.
+                    let confirm = matches!(at, Some(Asked::Roots { confirm: true }))
+                        || ctx.supports_elicitation();
+                    match scope_dirs(ctx, workspace, &answers, at.is_some()) {
+                        Some(dirs) => (dirs, None, confirm),
+                        None => {
+                            let asked = Asked::Roots { confirm };
+                            return Ok(Step::ask(asked, ROOTS, InputRequest::Roots)
+                                .best_effort(ROOTS, ROOTS_TIMEOUT));
+                        }
+                    }
+                }
             };
             let Some(paths) = changed_paths(&dirs, GitScope::Uncommitted) else {
                 // Client supports roots but returned empty — hide both tools
@@ -330,6 +346,15 @@ impl DictatorTools {
                     "message": no_roots_message(ctx)
                 }))?));
             };
+            // The fixer gets the files the approval covers, never a directory to walk again.
+            let mut paths: Vec<String> = paths
+                .iter()
+                .flat_map(|path| collect_files(std::path::Path::new(path)))
+                .map(|file| std::fs::canonicalize(&file).unwrap_or(file))
+                .map(|file| file.to_string_lossy().into_owned())
+                .collect();
+            paths.sort_unstable();
+            paths.dedup();
 
             if paths.is_empty() {
                 return Ok(Step::Done(result_output(serde_json::json!({
@@ -338,19 +363,30 @@ impl DictatorTools {
                 }))?));
             }
 
-            let args = Some(serde_json::json!({ "paths": paths, "workspace": workspace }));
-            if approved.is_some() || ctx.supports_elicitation() {
-                let response =
-                    handle_stalint(Value::Null, args.clone(), Arc::clone(&self.state), None);
-                let lint_summary = response
-                    .result
-                    .and_then(|r| serde_json::to_string_pretty(&r).ok())
-                    .unwrap_or_else(|| "unknown violations".to_string());
+            if confirm {
+                let args = Some(serde_json::json!({
+                    "paths": paths, "workspace": workspace, "limit": usize::MAX,
+                }));
+                let mut lint =
+                    handle_stalint(Value::Null, args, Arc::clone(&self.state), None).result;
                 let mut hasher = std::collections::hash_map::DefaultHasher::new();
-                (&paths, &lint_summary).hash(&mut hasher);
+                (&paths, lint.as_ref().map(Value::to_string)).hash(&mut hasher);
                 let shown = hasher.finish();
 
                 let Some(approved) = approved else {
+                    if let Some(found) = lint
+                        .as_mut()
+                        .and_then(|lint| lint.pointer_mut("/structuredContent"))
+                    {
+                        let returned = found["violations"].as_array_mut().map(|violations| {
+                            violations.truncate(DEFAULT_STALINT_LIMIT);
+                            violations.len()
+                        });
+                        found["returned"] = serde_json::json!(returned);
+                    }
+                    let lint_summary = lint
+                        .and_then(|r| serde_json::to_string_pretty(&r).ok())
+                        .unwrap_or_else(|| "unknown violations".to_string());
                     let mut files = paths[..paths.len().min(SHOWN_PATHS)].join("\n");
                     if paths.len() > SHOWN_PATHS {
                         files.push_str(&format!("\n... and {} more", paths.len() - SHOWN_PATHS));
@@ -374,6 +410,7 @@ impl DictatorTools {
                 }
             }
 
+            let args = Some(serde_json::json!({ "paths": paths, "workspace": workspace }));
             let response =
                 handle_dictator(Value::Null, args, Arc::clone(&self.state), ctx.progress());
             let result = extract_tool_result(response, "dictator")?;
