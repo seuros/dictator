@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.1](https://github.com/seuros/dictator/compare/dictator-v0.29.0...dictator-v0.29.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* an approved fix touches what was shown, and roots may go unanswered ([bed029b](https://github.com/seuros/dictator/commit/bed029bc7cacf9332c55829ec19b4cbcab31fce9))
+
 ## [0.29.0](https://github.com/seuros/dictator/compare/dictator-v0.28.6...dictator-v0.29.0) (2026-12-17)
 
 
