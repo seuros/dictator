@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.0](https://github.com/seuros/dictator/compare/dictator-v0.28.6...dictator-v0.29.0) (2026-12-17)
+
+
+### Features
+
+* confirm fixes and read roots from stateless clients ([6e9d9cb](https://github.com/seuros/dictator/commit/6e9d9cba26785f4ff975d0451640a16a3fd39751))
+
 ## [0.28.6](https://github.com/seuros/dictator/compare/dictator-v0.28.5...dictator-v0.28.6) (2026-12-13)
 
 
