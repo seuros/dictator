@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.3](https://github.com/seuros/dictator/compare/dictator-v0.29.2...dictator-v0.29.3) (2026-12-18)
+
+
+### Bug Fixes
+
+* **deps:** move to mcp-host 0.41 ([9a46a2a](https://github.com/seuros/dictator/commit/9a46a2a29c36eface691c016d321f784023c11ce))
+
 ## [0.29.2](https://github.com/seuros/dictator/compare/dictator-v0.29.1...dictator-v0.29.2) (2026-12-18)
 
 
