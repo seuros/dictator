@@ -1869,9 +1869,9 @@ checksum = "4facc753ae494aeb6e3c22f839b158aebd4f9270f55cd3c79906c45476c47ab4"
 
 [[package]]
 name = "mcp-host"
-version = "0.38.0"
+version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "717458bc7f7114e12c31cead19e44ff7852166fc059935e75000512fbabdf071"
+checksum = "10a834993cfa29c0a7aed67cdebe81af94856eee03460f78e6860fb038220e60"
 dependencies = [
  "arc-swap",
  "base64 0.23.1",
@@ -1905,9 +1905,9 @@ dependencies = [
 
 [[package]]
 name = "mcp-host-macros"
-version = "0.19.0"
+version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "64cb8c917b41dfaf327a9c17e3164c20f4515dd882b66d6e642c2dab8a1fe6b7"
+checksum = "b80f176ccc8c05e0cd72bf5f50146b26483db24b29d1921f798abfd510c1b077"
 dependencies = [
  "darling",
  "proc-macro-crate",
@@ -1918,9 +1918,9 @@ dependencies = [
 
 [[package]]
 name = "mcp-wire"
-version = "0.3.1"
+version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41546ac468b8e7ab45f9b537e3dc76157d4f0d5c55c28226161168284c4852c9"
+checksum = "b2ced50dcdb610862721db7ef4fcedf74e898e1b84bde12b55f9817354f81fbe"
 dependencies = [
  "base64 0.23.1",
  "fluent-uri",

@@ -28,7 +28,7 @@ pub const HIDES_RESOURCE_ERRORS: &[&str] = &["claude-code"];
 
 /// Instructions for the initializing client; `None` keeps [`BASE`].
 pub fn for_client(ctx: &InstructionsContext<'_>) -> Option<String> {
-    let catalog = if model_sees_resources(ctx.client) {
+    let catalog = if ctx.client.is_none_or(model_sees_resources) {
         None
     } else {
         ctx.resource_catalog()
