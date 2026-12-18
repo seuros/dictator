@@ -226,7 +226,8 @@ impl DictatorTools {
         title = "Structural Lint",
         visible = "config_exists()",
         read_only = true,
-        idempotent = true
+        idempotent = true,
+        asks(roots, optional)
     )]
     async fn stalint(&self, ctx: Ctx<'_>, params: Parameters<StalintParams>) -> ToolResult {
         let workspace = validate_workspace(params.0.workspace.as_deref())?;
@@ -306,7 +307,8 @@ impl DictatorTools {
         name = "dictator",
         title = "Dictator Auto-Fix",
         visible = "config_exists()",
-        destructive = true
+        destructive = true,
+        asks(form, roots, optional)
     )]
     async fn dictator(&self, ctx: Ctx<'_>, params: Parameters<DictatorParams>) -> ToolResult {
         let can_write = self.state.lock().unwrap().can_write;

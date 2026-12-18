@@ -52,9 +52,6 @@ async fn run_async() -> Result<()> {
         state: Arc::clone(&watcher_state),
     });
     server.register_router(DictatorTools::router()?, tools)?;
-    let registry = server.tool_registry();
-    registry.set_tool_asks("stalint", asking(false, false, true).optional());
-    registry.set_tool_asks("dictator", asking(true, false, true).optional());
 
     server.tool_registry().register(StalintWatchTool {
         state: Arc::clone(&watcher_state),
