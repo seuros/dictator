@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.4](https://github.com/seuros/dictator/compare/dictator-v0.29.3...dictator-v0.29.4) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** update mcp-host to 0.44.1 and mcp-wire to 0.6.0 ([866b208](https://github.com/seuros/dictator/commit/866b208b7c56486a6d838653f5a6f2e7431501eb))
+
 ## [0.29.3](https://github.com/seuros/dictator/compare/dictator-v0.29.2...dictator-v0.29.3) (2026-12-18)
 
 
