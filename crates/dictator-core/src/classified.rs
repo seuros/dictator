@@ -32,19 +32,27 @@ pub fn is_classified(path: &Utf8Path) -> bool {
     let Some(name) = path.file_name() else {
         return false;
     };
-    let lower = name.to_ascii_lowercase();
-
-    if TEMPLATE_SUFFIXES
-        .iter()
-        .any(|suffix| lower.ends_with(suffix))
-    {
+    if name.rfind('.').is_some_and(|dot| {
+        TEMPLATE_SUFFIXES
+            .iter()
+            .any(|suffix| name[dot..].eq_ignore_ascii_case(suffix))
+    }) {
         return false;
     }
-    if CLASSIFIED_FILENAMES.contains(&lower.as_str()) || lower.starts_with(".env") {
+    if CLASSIFIED_FILENAMES
+        .iter()
+        .any(|filename| name.eq_ignore_ascii_case(filename))
+        || name
+            .get(..4)
+            .is_some_and(|s| s.eq_ignore_ascii_case(".env"))
+    {
         return true;
     }
-    path.extension()
-        .is_some_and(|ext| CLASSIFIED_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str()))
+    path.extension().is_some_and(|ext| {
+        CLASSIFIED_EXTENSIONS
+            .iter()
+            .any(|candidate| ext.eq_ignore_ascii_case(candidate))
+    })
 }
 
 #[cfg(test)]

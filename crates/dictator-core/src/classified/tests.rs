@@ -10,6 +10,9 @@ fn classification_table() {
         "tls/private.KEY",
         ".env",
         ".env.production",
+        ".EnV.東京",
+        "config/SeCrEtS.YmL",
+        "clé.PeM",
         ".ssh/id_rsa",
         ".netrc",
         "store.p12",
@@ -22,6 +25,8 @@ fn classification_table() {
     for public in [
         ".env.example",
         ".env.sample",
+        ".EnV.東京.TeMpLaTe",
+        "東京.rs",
         "config.template",
         "src/main.rs",
         "README.md",

@@ -67,18 +67,12 @@ pub fn print_persona_summary(
 }
 
 pub fn byte_to_line_col(src: &str, byte_idx: usize) -> (usize, usize) {
-    let mut line = 1;
-    let mut col = 1;
-    for (i, ch) in src.char_indices() {
-        if i == byte_idx {
-            return (line, col);
-        }
-        if ch == '\n' {
-            line += 1;
-            col = 1;
-        } else {
-            col += 1;
-        }
-    }
-    (line, col)
+    // Invalid offsets (including mid-codepoint) report the EOF position.
+    let prefix = src.get(..byte_idx).unwrap_or(src);
+    let line = prefix.bytes().filter(|&byte| byte == b'\n').count() + 1;
+    let current = prefix.rsplit_once('\n').map_or(prefix, |(_, tail)| tail);
+    (line, current.chars().count() + 1)
 }
+
+#[cfg(test)]
+mod tests;
