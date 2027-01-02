@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.29.5](https://github.com/seuros/dictator/compare/dictator-v0.29.4...dictator-v0.29.5) (2027-01-02)
+
+
+### Performance Improvements
+
+* avoid lowercase copies and count diagnostic lines by byte ([f79b9fe](https://github.com/seuros/dictator/commit/f79b9fe4c6825808bd50917acb07a4cd5530dbfd))
+
 ## [0.29.4](https://github.com/seuros/dictator/compare/dictator-v0.29.3...dictator-v0.29.4) (2026-12-26)
 
 
