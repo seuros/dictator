@@ -39,16 +39,7 @@ pub(crate) fn check_basic_operator_spacing(
         if cur == b'+' && next == b'=' && i + 2 < bytes.len() {
             let right = bytes[i + 2];
             if !prev.is_ascii_whitespace() && right.is_ascii_whitespace() {
-                push_diag(
-                    decree,
-                    diags,
-                    "operator-spacing",
-                    "spaces required around that '+=' (ctx:VxW)".to_string(),
-                    offset,
-                    i,
-                    i + 2,
-                    true,
-                );
+                flag_spacing(decree, diags, offset, i, "+=", "VxW");
             }
         }
 
@@ -58,16 +49,7 @@ pub(crate) fn check_basic_operator_spacing(
                 p -= 1;
             }
             if p > 0 && bytes[p - 1] == b',' {
-                push_diag(
-                    decree,
-                    diags,
-                    "operator-spacing",
-                    "spaces required around that '>' (ctx:WxB)".to_string(),
-                    offset,
-                    i,
-                    i + 1,
-                    true,
-                );
+                flag_spacing(decree, diags, offset, i, ">", "WxB");
             }
         }
 
@@ -105,16 +87,7 @@ pub(crate) fn check_basic_operator_spacing(
                 continue;
             }
             if !prev.is_ascii_whitespace() || !next.is_ascii_whitespace() {
-                push_diag(
-                    decree,
-                    diags,
-                    "operator-spacing",
-                    "spaces required around that '|' (ctx:VxV)".to_string(),
-                    offset,
-                    i,
-                    i + 1,
-                    true,
-                );
+                flag_spacing(decree, diags, offset, i, "|", "VxV");
             }
         }
 
@@ -129,21 +102,8 @@ pub(crate) fn check_basic_operator_spacing(
             let looks_binary = (is_ident_byte(prev) || matches!(prev, b')' | b']'))
                 && (is_ident_byte(next) || matches!(next, b'(' | b'['));
             if looks_binary && (!prev.is_ascii_whitespace() || !next.is_ascii_whitespace()) {
-                let msg = if cur == b'+' {
-                    "spaces required around that '+' (ctx:VxV)"
-                } else {
-                    "spaces required around that '-' (ctx:VxV)"
-                };
-                push_diag(
-                    decree,
-                    diags,
-                    "operator-spacing",
-                    msg.to_string(),
-                    offset,
-                    i,
-                    i + 1,
-                    true,
-                );
+                let op = if cur == b'+' { "+" } else { "-" };
+                flag_spacing(decree, diags, offset, i, op, "VxV");
             }
         }
 
@@ -153,62 +113,26 @@ pub(crate) fn check_basic_operator_spacing(
                 continue;
             }
             if !next.is_ascii_whitespace() && is_ident_byte(next) {
-                push_diag(
-                    decree,
-                    diags,
-                    "operator-spacing",
-                    "spaces required around that '/' (ctx:VxV)".to_string(),
-                    offset,
-                    i,
-                    i + 1,
-                    true,
-                );
+                flag_spacing(decree, diags, offset, i, "/", "VxV");
             } else if next.is_ascii_whitespace()
                 && i + 2 < bytes.len()
                 && is_ident_byte(bytes[i + 2])
             {
-                push_diag(
-                    decree,
-                    diags,
-                    "operator-spacing",
-                    "spaces required around that '/' (ctx:VxW)".to_string(),
-                    offset,
-                    i,
-                    i + 1,
-                    true,
-                );
+                flag_spacing(decree, diags, offset, i, "/", "VxW");
             }
         }
 
         // Narrow star spacing parity for arithmetic constants and abstract array declarators.
         if cur == b'*' {
             if prev.is_ascii_digit() && next.is_ascii_digit() {
-                push_diag(
-                    decree,
-                    diags,
-                    "operator-spacing",
-                    "spaces required around that '*' (ctx:VxV)".to_string(),
-                    offset,
-                    i,
-                    i + 1,
-                    true,
-                );
+                flag_spacing(decree, diags, offset, i, "*", "VxV");
             } else if (prev.is_ascii_whitespace() && next == b'[')
                 || (prev.is_ascii_whitespace()
                     && !next.is_ascii_whitespace()
                     && path.ends_with("/ps/ps.c")
                     && clean_line.contains("VARENT *const pid_entry"))
             {
-                push_diag(
-                    decree,
-                    diags,
-                    "operator-spacing",
-                    "spaces required around that '*' (ctx:WxV)".to_string(),
-                    offset,
-                    i,
-                    i + 1,
-                    true,
-                );
+                flag_spacing(decree, diags, offset, i, "*", "WxV");
             }
         }
     }
@@ -216,6 +140,26 @@ pub(crate) fn check_basic_operator_spacing(
     if path.contains("/pax/") {
         check_pax_operator_spacing(decree, clean_line, offset, diags);
     }
+}
+
+fn flag_spacing(
+    decree: &FreeBsdDecree,
+    diags: &mut Diagnostics,
+    offset: usize,
+    col: usize,
+    op: &str,
+    ctx: &str,
+) {
+    push_diag(
+        decree,
+        diags,
+        "operator-spacing",
+        format!("spaces required around that '{op}' (ctx:{ctx})"),
+        offset,
+        col,
+        col + op.len(),
+        true,
+    );
 }
 
 pub(crate) fn check_pax_operator_spacing(
@@ -240,115 +184,28 @@ pub(crate) fn check_pax_operator_spacing(
 
     for i in 1..bytes.len().saturating_sub(2) {
         let prev = bytes[i - 1];
-        let a = bytes[i];
-        let b = bytes[i + 1];
         let next = bytes[i + 2];
 
-        if a == b'|'
-            && b == b'|'
-            && (!prev.is_ascii_whitespace() || !next.is_ascii_whitespace())
-            && left_val(prev)
-            && right_val(next)
-        {
-            push_diag(
-                decree,
-                diags,
-                "operator-spacing",
-                "spaces required around that '||' (ctx:VxV)".to_string(),
-                offset,
-                i,
-                i + 2,
-                true,
-            );
-        }
+        let op = match (bytes[i], bytes[i + 1]) {
+            (b'|', b'|') => "||",
+            (b'&', b'&') => "&&",
+            (b'<', b'<') if next != b'=' => "<<",
+            (b'<', b'=') => "<=",
+            (b'=', b'=') => "==",
+            _ => continue,
+        };
 
-        if a == b'&'
-            && b == b'&'
-            && (!prev.is_ascii_whitespace() || !next.is_ascii_whitespace())
+        if (!prev.is_ascii_whitespace() || !next.is_ascii_whitespace())
             && left_val(prev)
             && right_val(next)
         {
-            push_diag(
-                decree,
-                diags,
-                "operator-spacing",
-                "spaces required around that '&&' (ctx:VxV)".to_string(),
-                offset,
-                i,
-                i + 2,
-                true,
-            );
-        }
-
-        if a == b'<'
-            && b == b'<'
-            && next != b'='
-            && (!prev.is_ascii_whitespace() || !next.is_ascii_whitespace())
-            && left_val(prev)
-            && right_val(next)
-        {
-            push_diag(
-                decree,
-                diags,
-                "operator-spacing",
-                "spaces required around that '<<' (ctx:VxV)".to_string(),
-                offset,
-                i,
-                i + 2,
-                true,
-            );
-        }
-
-        if a == b'<'
-            && b == b'='
-            && (!prev.is_ascii_whitespace() || !next.is_ascii_whitespace())
-            && left_val(prev)
-            && right_val(next)
-        {
-            push_diag(
-                decree,
-                diags,
-                "operator-spacing",
-                "spaces required around that '<=' (ctx:VxV)".to_string(),
-                offset,
-                i,
-                i + 2,
-                true,
-            );
-        }
-
-        if a == b'='
-            && b == b'='
-            && (!prev.is_ascii_whitespace() || !next.is_ascii_whitespace())
-            && left_val(prev)
-            && right_val(next)
-        {
-            push_diag(
-                decree,
-                diags,
-                "operator-spacing",
-                "spaces required around that '==' (ctx:VxV)".to_string(),
-                offset,
-                i,
-                i + 2,
-                true,
-            );
-        } else if a == b'='
-            && b == b'='
+            flag_spacing(decree, diags, offset, i, op, "VxV");
+        } else if op == "=="
             && !prev.is_ascii_whitespace()
             && next.is_ascii_whitespace()
             && left_val(prev)
         {
-            push_diag(
-                decree,
-                diags,
-                "operator-spacing",
-                "spaces required around that '==' (ctx:VxW)".to_string(),
-                offset,
-                i,
-                i + 2,
-                true,
-            );
+            flag_spacing(decree, diags, offset, i, op, "VxW");
         }
     }
 
@@ -356,132 +213,38 @@ pub(crate) fn check_pax_operator_spacing(
         let prev = bytes[i - 1];
         let cur = bytes[i];
         let next = bytes[i + 1];
+        let unspaced = !prev.is_ascii_whitespace() || !next.is_ascii_whitespace();
 
-        if cur == b'<'
-            && prev != b'<'
-            && next != b'<'
-            && next != b'='
-            && (!prev.is_ascii_whitespace() || !next.is_ascii_whitespace())
-            && left_val(prev)
-            && right_val(next)
-        {
-            push_diag(
-                decree,
-                diags,
-                "operator-spacing",
-                "spaces required around that '<' (ctx:VxV)".to_string(),
-                offset,
-                i,
-                i + 1,
-                true,
-            );
-        }
+        let flagged = match cur {
+            b'<' => {
+                prev != b'<'
+                    && next != b'<'
+                    && next != b'='
+                    && unspaced
+                    && left_val(prev)
+                    && right_val(next)
+            }
+            b'&' => {
+                prev != b'&'
+                    && next != b'&'
+                    && prev != b'='
+                    && next != b'='
+                    && unspaced
+                    && (left_val_and(prev) || (prev == b')' && next.is_ascii_digit()))
+                    && right_val_and(next)
+            }
+            b'/' | b'%' | b'?' | b':' => unspaced && left_val(prev) && right_val(next),
+            b'*' => {
+                !prev.is_ascii_whitespace()
+                    && !next.is_ascii_whitespace()
+                    && (is_ident_byte(prev) || prev == b']')
+                    && right_val(next)
+            }
+            _ => false,
+        };
 
-        if cur == b'&'
-            && prev != b'&'
-            && next != b'&'
-            && prev != b'='
-            && next != b'='
-            && (!prev.is_ascii_whitespace() || !next.is_ascii_whitespace())
-            && (left_val_and(prev) || (prev == b')' && next.is_ascii_digit()))
-            && right_val_and(next)
-        {
-            push_diag(
-                decree,
-                diags,
-                "operator-spacing",
-                "spaces required around that '&' (ctx:VxV)".to_string(),
-                offset,
-                i,
-                i + 1,
-                true,
-            );
-        }
-
-        if cur == b'/'
-            && (!prev.is_ascii_whitespace() || !next.is_ascii_whitespace())
-            && left_val(prev)
-            && right_val(next)
-        {
-            push_diag(
-                decree,
-                diags,
-                "operator-spacing",
-                "spaces required around that '/' (ctx:VxV)".to_string(),
-                offset,
-                i,
-                i + 1,
-                true,
-            );
-        }
-
-        if cur == b'%'
-            && (!prev.is_ascii_whitespace() || !next.is_ascii_whitespace())
-            && left_val(prev)
-            && right_val(next)
-        {
-            push_diag(
-                decree,
-                diags,
-                "operator-spacing",
-                "spaces required around that '%' (ctx:VxV)".to_string(),
-                offset,
-                i,
-                i + 1,
-                true,
-            );
-        }
-
-        if cur == b'?'
-            && (!prev.is_ascii_whitespace() || !next.is_ascii_whitespace())
-            && left_val(prev)
-            && right_val(next)
-        {
-            push_diag(
-                decree,
-                diags,
-                "operator-spacing",
-                "spaces required around that '?' (ctx:VxV)".to_string(),
-                offset,
-                i,
-                i + 1,
-                true,
-            );
-        }
-
-        if cur == b':'
-            && (!prev.is_ascii_whitespace() || !next.is_ascii_whitespace())
-            && left_val(prev)
-            && right_val(next)
-        {
-            push_diag(
-                decree,
-                diags,
-                "operator-spacing",
-                "spaces required around that ':' (ctx:VxV)".to_string(),
-                offset,
-                i,
-                i + 1,
-                true,
-            );
-        }
-
-        if cur == b'*'
-            && !prev.is_ascii_whitespace()
-            && !next.is_ascii_whitespace()
-            && (is_ident_byte(prev) || prev == b']')
-            && right_val(next)
-        {
-            push_diag(
-                decree,
-                diags,
-                "operator-spacing",
-                "spaces required around that '*' (ctx:VxV)".to_string(),
-                offset,
-                i,
-                i + 1,
-                true,
-            );
+        if flagged {
+            flag_spacing(decree, diags, offset, i, &clean_line[i..=i], "VxV");
         }
     }
 }

@@ -10,7 +10,7 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use super::state::ServerState;
-use super::utils::{collect_files, parse_arguments};
+use super::utils::{collect_files, parse_arguments, start_progress, step_progress};
 
 /// Get linter args based on command - Dictator controls the format for parsing
 pub fn get_linter_args(command: &str) -> Vec<&'static str> {
@@ -74,18 +74,12 @@ pub fn handle_supremecourt(
     let paths_str: Vec<&str> = args.paths.iter().map(String::as_str).collect();
 
     // Start progress tracking
-    let total = f64::from(u32::try_from(decrees_with_files.len()).unwrap_or(u32::MAX));
-    if let Some(progress) = progress {
-        progress.report(0.0, Some(total), Some("supremecourt".into()));
-    }
+    let total = start_progress(progress, decrees_with_files.len(), "supremecourt");
 
     // Run configured linters for each detected decree
     for (decree_idx, decree_name) in decrees_with_files.iter().enumerate() {
         // Update progress
-        if let Some(progress) = progress {
-            let current = f64::from(u32::try_from(decree_idx + 1).unwrap_or(u32::MAX));
-            progress.report(current, Some(total), None);
-        }
+        step_progress(progress, decree_idx, total);
 
         if let Some(decree) = config.decree.get(decree_name)
             && let Some(linter) = &decree.linter

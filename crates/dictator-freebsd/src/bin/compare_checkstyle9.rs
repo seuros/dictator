@@ -318,22 +318,12 @@ fn run_rust_linter(files: &[PathBuf]) -> Result<Vec<FlatDiag>, String> {
         let line_starts = compute_line_starts(&src);
         let path_str = file.to_string_lossy().to_string();
 
-        for d in decree.lint(&path_str, &src) {
-            let line = line_for_offset(&line_starts, d.span.start);
-            let sev = if d.enforced {
-                Severity::Error
-            } else {
-                Severity::Warning
-            };
-            out.push(FlatDiag {
-                file: path_str.clone(),
-                line,
-                severity: sev,
-                message: d.message,
-            });
-        }
-
-        for d in lint_source_with_config(&src, &supreme_cfg) {
+        let supreme_diags = lint_source_with_config(&src, &supreme_cfg);
+        for d in decree
+            .lint(&path_str, &src)
+            .into_iter()
+            .chain(supreme_diags)
+        {
             let line = line_for_offset(&line_starts, d.span.start);
             let sev = if d.enforced {
                 Severity::Error
@@ -394,10 +384,7 @@ fn compare(
     }
 
     let mut all_files: BTreeMap<String, ()> = BTreeMap::new();
-    for f in perl_by_file.keys() {
-        all_files.insert(f.clone(), ());
-    }
-    for f in rust_by_file.keys() {
+    for f in perl_by_file.keys().chain(rust_by_file.keys()) {
         all_files.insert(f.clone(), ());
     }
 
@@ -419,26 +406,8 @@ fn compare(
         let perl_list = perl_by_file.get(file).cloned().unwrap_or_default();
         let rust_list = rust_by_file.get(file).cloned().unwrap_or_default();
 
-        let mut perl_counts: HashMap<Key, usize> = HashMap::new();
-        let mut rust_counts: HashMap<Key, usize> = HashMap::new();
-
-        for d in &perl_list {
-            let k = Key {
-                line: d.line,
-                severity: d.severity,
-                message: d.message.clone(),
-            };
-            *perl_counts.entry(k).or_insert(0) += 1;
-        }
-
-        for d in &rust_list {
-            let k = Key {
-                line: d.line,
-                severity: d.severity,
-                message: d.message.clone(),
-            };
-            *rust_counts.entry(k).or_insert(0) += 1;
-        }
+        let mut perl_counts = count_keys(&perl_list);
+        let mut rust_counts = count_keys(&rust_list);
 
         // Exact matches first.
         let perl_keys: Vec<Key> = perl_counts.keys().cloned().collect();
@@ -456,16 +425,7 @@ fn compare(
 
         // Severity mismatches: same (line, message), different severity.
         let mut lm_keys: BTreeMap<LmKey, ()> = BTreeMap::new();
-        for k in perl_counts.keys() {
-            lm_keys.insert(
-                LmKey {
-                    line: k.line,
-                    message: k.message.clone(),
-                },
-                (),
-            );
-        }
-        for k in rust_counts.keys() {
+        for k in perl_counts.keys().chain(rust_counts.keys()) {
             lm_keys.insert(
                 LmKey {
                     line: k.line,
@@ -476,121 +436,46 @@ fn compare(
         }
 
         for lm in lm_keys.keys() {
-            let p_err = *perl_counts
-                .get(&Key {
+            for (perl, rust) in [
+                (Severity::Error, Severity::Warning),
+                (Severity::Warning, Severity::Error),
+            ] {
+                let perl_key = Key {
                     line: lm.line,
-                    severity: Severity::Error,
+                    severity: perl,
                     message: lm.message.clone(),
-                })
-                .unwrap_or(&0);
-            let p_warn = *perl_counts
-                .get(&Key {
+                };
+                let rust_key = Key {
                     line: lm.line,
-                    severity: Severity::Warning,
+                    severity: rust,
                     message: lm.message.clone(),
-                })
-                .unwrap_or(&0);
-            let r_err = *rust_counts
-                .get(&Key {
-                    line: lm.line,
-                    severity: Severity::Error,
-                    message: lm.message.clone(),
-                })
-                .unwrap_or(&0);
-            let r_warn = *rust_counts
-                .get(&Key {
-                    line: lm.line,
-                    severity: Severity::Warning,
-                    message: lm.message.clone(),
-                })
-                .unwrap_or(&0);
-
-            let e_to_w = min(p_err, r_warn);
-            if e_to_w > 0 {
-                totals.severity_mismatches += e_to_w;
-                subtract_count(
-                    &mut perl_counts,
-                    &Key {
-                        line: lm.line,
-                        severity: Severity::Error,
-                        message: lm.message.clone(),
-                    },
-                    e_to_w,
+                };
+                let swapped = min(
+                    *perl_counts.get(&perl_key).unwrap_or(&0),
+                    *rust_counts.get(&rust_key).unwrap_or(&0),
                 );
-                subtract_count(
-                    &mut rust_counts,
-                    &Key {
-                        line: lm.line,
-                        severity: Severity::Warning,
-                        message: lm.message.clone(),
-                    },
-                    e_to_w,
-                );
-                if mismatch_examples.len() < 20 {
-                    mismatch_examples.push(format!(
-                        "{}:{}: checkstyle=ERROR rust=WARNING: {}",
-                        file, lm.line, lm.message
-                    ));
-                }
-            }
-
-            let w_to_e = min(p_warn, r_err);
-            if w_to_e > 0 {
-                totals.severity_mismatches += w_to_e;
-                subtract_count(
-                    &mut perl_counts,
-                    &Key {
-                        line: lm.line,
-                        severity: Severity::Warning,
-                        message: lm.message.clone(),
-                    },
-                    w_to_e,
-                );
-                subtract_count(
-                    &mut rust_counts,
-                    &Key {
-                        line: lm.line,
-                        severity: Severity::Error,
-                        message: lm.message.clone(),
-                    },
-                    w_to_e,
-                );
-                if mismatch_examples.len() < 20 {
-                    mismatch_examples.push(format!(
-                        "{}:{}: checkstyle=WARNING rust=ERROR: {}",
-                        file, lm.line, lm.message
-                    ));
+                if swapped > 0 {
+                    totals.severity_mismatches += swapped;
+                    subtract_count(&mut perl_counts, &perl_key, swapped);
+                    subtract_count(&mut rust_counts, &rust_key, swapped);
+                    if mismatch_examples.len() < 20 {
+                        mismatch_examples.push(format!(
+                            "{}:{}: checkstyle={} rust={}: {}",
+                            file,
+                            lm.line,
+                            perl.as_str(),
+                            rust.as_str(),
+                            lm.message
+                        ));
+                    }
                 }
             }
         }
 
-        for (k, cnt) in &perl_counts {
-            totals.missing_in_rust += *cnt;
-            *missing_msgs.entry(k.message.clone()).or_insert(0) += *cnt;
-            if missing_examples.len() < 20 {
-                missing_examples.push(format!(
-                    "{}:{}: {}: {}",
-                    file,
-                    k.line,
-                    k.severity.as_str(),
-                    k.message
-                ));
-            }
-        }
-
-        for (k, cnt) in &rust_counts {
-            totals.extra_in_rust += *cnt;
-            *extra_msgs.entry(k.message.clone()).or_insert(0) += *cnt;
-            if extra_examples.len() < 20 {
-                extra_examples.push(format!(
-                    "{}:{}: {}: {}",
-                    file,
-                    k.line,
-                    k.severity.as_str(),
-                    k.message
-                ));
-            }
-        }
+        totals.missing_in_rust +=
+            tally_unmatched(&perl_counts, file, &mut missing_msgs, &mut missing_examples);
+        totals.extra_in_rust +=
+            tally_unmatched(&rust_counts, file, &mut extra_msgs, &mut extra_examples);
     }
 
     CompareReport {
@@ -601,6 +486,46 @@ fn compare(
         missing_examples,
         extra_examples,
     }
+}
+
+fn count_keys(list: &[FlatDiag]) -> HashMap<Key, usize> {
+    let mut counts: HashMap<Key, usize> = HashMap::new();
+
+    for d in list {
+        let k = Key {
+            line: d.line,
+            severity: d.severity,
+            message: d.message.clone(),
+        };
+        *counts.entry(k).or_insert(0) += 1;
+    }
+
+    counts
+}
+
+fn tally_unmatched(
+    counts: &HashMap<Key, usize>,
+    file: &str,
+    msgs: &mut HashMap<String, usize>,
+    examples: &mut Vec<String>,
+) -> usize {
+    let mut total = 0;
+
+    for (k, cnt) in counts {
+        total += *cnt;
+        *msgs.entry(k.message.clone()).or_insert(0) += *cnt;
+        if examples.len() < 20 {
+            examples.push(format!(
+                "{}:{}: {}: {}",
+                file,
+                k.line,
+                k.severity.as_str(),
+                k.message
+            ));
+        }
+    }
+
+    total
 }
 
 fn subtract_count(map: &mut HashMap<Key, usize>, key: &Key, by: usize) {

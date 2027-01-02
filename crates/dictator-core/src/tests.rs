@@ -72,11 +72,61 @@ impl Decree for MockDecree {
     }
 }
 
+fn supreme_hit() -> BoxDecree {
+    Box::new(MockDecree::simple("supreme", vec![], "supreme/hit"))
+}
+
+fn ruby_with_lockfile() -> BoxDecree {
+    Box::new(MockDecree {
+        name: "ruby",
+        exts: vec!["rb".into()],
+        filenames: vec!["Gemfile".into()],
+        skip: vec!["Gemfile.lock".into()],
+        rule: "ruby/hit",
+    })
+}
+
+fn golang_with_modfile() -> BoxDecree {
+    Box::new(MockDecree {
+        name: "golang",
+        exts: vec!["go".into()],
+        filenames: vec!["go.mod".into()],
+        skip: vec!["go.sum".into()],
+        rule: "golang/hit",
+    })
+}
+
+fn regime_of<const N: usize>(decrees: [BoxDecree; N]) -> Regime {
+    let mut regime = Regime::new();
+    for decree in decrees {
+        regime.add_decree(decree);
+    }
+    regime
+}
+
+fn supreme_ignoring_tab_character(rule: &'static str, ignore: crate::config::RuleIgnore) -> Regime {
+    let supreme: BoxDecree = Box::new(MockDecree::simple("supreme", vec![], rule));
+
+    let mut settings = DecreeSettings::default();
+    settings.ignore.insert("tab-character".to_string(), ignore);
+    let mut config = DictateConfig::default();
+    config.decree.insert("supreme".to_string(), settings);
+
+    let mut regime = Regime::new();
+    regime.set_rule_ignores_from_config(Some(&config));
+    regime.add_decree(supreme);
+    regime
+}
+
+fn enforce_file(regime: &Regime, path: &str, text: &str) -> Diagnostics {
+    let path = Utf8Path::new(path);
+    let sources = [Source { path, text }];
+    regime.enforce(&sources).unwrap()
+}
+
 #[test]
 fn classified_files_get_one_diag_and_no_inspection() {
-    let universal: BoxDecree = Box::new(MockDecree::simple("supreme", vec![], "supreme/hit"));
-    let mut regime = Regime::new();
-    regime.add_decree(universal);
+    let regime = regime_of([supreme_hit()]);
 
     let secret = Source {
         path: Utf8Path::new("config/master.key"),
@@ -106,9 +156,7 @@ fn watched_extensions_unites_declared_sets() {
         "a/hit",
     ));
     let decree_b: BoxDecree = Box::new(MockDecree::simple("b", vec!["ts".into()], "b/hit"));
-    let mut regime = Regime::new();
-    regime.add_decree(decree_a);
-    regime.add_decree(decree_b);
+    let regime = regime_of([decree_a, decree_b]);
 
     let exts = regime.watched_extensions().unwrap();
     assert!(exts.contains("rs"));
@@ -119,136 +167,73 @@ fn watched_extensions_unites_declared_sets() {
 
 #[test]
 fn watched_extensions_none_when_only_universal() {
-    let sup: BoxDecree = Box::new(MockDecree::simple("supreme", vec![], "supreme/hit"));
-    let mut regime = Regime::new();
-    regime.add_decree(sup);
+    let regime = regime_of([supreme_hit()]);
 
     assert!(regime.watched_extensions().is_none());
 }
 
 #[test]
 fn enforce_skips_supreme_when_language_specific_matches() {
-    let supreme: BoxDecree = Box::new(MockDecree::simple("supreme", vec![], "supreme/hit"));
     let ruby: BoxDecree = Box::new(MockDecree::simple("ruby", vec!["rb".into()], "ruby/hit"));
+    let regime = regime_of([supreme_hit(), ruby]);
 
-    let mut regime = Regime::new();
-    regime.add_decree(supreme);
-    regime.add_decree(ruby);
-
-    let path = Utf8Path::new("test.rb");
-    let sources = [Source { path, text: "x" }];
-
-    let diags = regime.enforce(&sources).unwrap();
+    let diags = enforce_file(&regime, "test.rb", "x");
     assert!(diags.iter().any(|d| d.rule == "ruby/hit"));
     assert!(!diags.iter().any(|d| d.rule == "supreme/hit"));
 }
 
 #[test]
 fn enforce_runs_supreme_when_language_specific_does_not_match() {
-    let supreme: BoxDecree = Box::new(MockDecree::simple("supreme", vec![], "supreme/hit"));
     let ruby: BoxDecree = Box::new(MockDecree::simple("ruby", vec!["rb".into()], "ruby/hit"));
+    let regime = regime_of([supreme_hit(), ruby]);
 
-    let mut regime = Regime::new();
-    regime.add_decree(supreme);
-    regime.add_decree(ruby);
-
-    let path = Utf8Path::new("test.txt");
-    let sources = [Source { path, text: "x" }];
-
-    let diags = regime.enforce(&sources).unwrap();
+    let diags = enforce_file(&regime, "test.txt", "x");
     assert!(diags.iter().any(|d| d.rule == "supreme/hit"));
     assert!(!diags.iter().any(|d| d.rule == "ruby/hit"));
 }
 
 #[test]
 fn enforce_ignores_configured_rules_by_filename() {
-    let supreme: BoxDecree = Box::new(MockDecree::simple(
-        "supreme",
-        vec![],
+    let regime = supreme_ignoring_tab_character(
         "supreme/tab-character",
-    ));
-
-    let mut settings = DecreeSettings::default();
-    settings.ignore.insert(
-        "tab-character".to_string(),
         crate::config::RuleIgnore {
             filenames: vec!["Makefile".to_string()],
             extensions: vec![],
         },
     );
-    let mut config = DictateConfig::default();
-    config.decree.insert("supreme".to_string(), settings);
 
-    let mut regime = Regime::new();
-    regime.set_rule_ignores_from_config(Some(&config));
-    regime.add_decree(supreme);
-
-    let path = Utf8Path::new("Makefile");
-    let sources = [Source { path, text: "x" }];
-    let diags = regime.enforce(&sources).unwrap();
+    let diags = enforce_file(&regime, "Makefile", "x");
     assert!(diags.is_empty(), "rule should be ignored for Makefile");
 }
 
 #[test]
 fn enforce_ignores_configured_rules_by_extension() {
-    let supreme: BoxDecree = Box::new(MockDecree::simple(
-        "supreme",
-        vec![],
+    let regime = supreme_ignoring_tab_character(
         "supreme/tab-character",
-    ));
-
-    let mut settings = DecreeSettings::default();
-    settings.ignore.insert(
-        "tab-character".to_string(),
         crate::config::RuleIgnore {
             filenames: vec![],
             extensions: vec!["md".to_string(), "MDX".to_string()],
         },
     );
-    let mut config = DictateConfig::default();
-    config.decree.insert("supreme".to_string(), settings);
 
-    let mut regime = Regime::new();
-    regime.set_rule_ignores_from_config(Some(&config));
-    regime.add_decree(supreme);
-
-    let path = Utf8Path::new("README.md");
-    let sources = [Source { path, text: "x" }];
-    let diags = regime.enforce(&sources).unwrap();
+    let diags = enforce_file(&regime, "README.md", "x");
     assert!(diags.is_empty(), "rule should be ignored for .md");
 
-    let path = Utf8Path::new("doc.mdx");
-    let sources = [Source { path, text: "x" }];
-    let diags = regime.enforce(&sources).unwrap();
+    let diags = enforce_file(&regime, "doc.mdx", "x");
     assert!(diags.is_empty(), "rule should be ignored for .mdx");
 }
 
 #[test]
 fn enforce_does_not_ignore_unconfigured_rules() {
-    let supreme: BoxDecree = Box::new(MockDecree::simple(
-        "supreme",
-        vec![],
+    let regime = supreme_ignoring_tab_character(
         "supreme/trailing-whitespace",
-    ));
-
-    let mut settings = DecreeSettings::default();
-    settings.ignore.insert(
-        "tab-character".to_string(),
         crate::config::RuleIgnore {
             filenames: vec!["Makefile".to_string()],
             extensions: vec!["md".to_string()],
         },
     );
-    let mut config = DictateConfig::default();
-    config.decree.insert("supreme".to_string(), settings);
 
-    let mut regime = Regime::new();
-    regime.set_rule_ignores_from_config(Some(&config));
-    regime.add_decree(supreme);
-
-    let path = Utf8Path::new("README.md");
-    let sources = [Source { path, text: "x" }];
-    let diags = regime.enforce(&sources).unwrap();
+    let diags = enforce_file(&regime, "README.md", "x");
     assert!(
         diags
             .iter()
@@ -259,45 +244,28 @@ fn enforce_does_not_ignore_unconfigured_rules() {
 
 #[test]
 fn enforce_does_not_shadow_supreme_for_non_language_decree() {
-    let supreme: BoxDecree = Box::new(MockDecree::simple("supreme", vec![], "supreme/hit"));
     let frontmatter: BoxDecree = Box::new(MockDecree::simple(
         "frontmatter",
         vec!["md".into()],
         "frontmatter/hit",
     ));
+    let regime = regime_of([supreme_hit(), frontmatter]);
 
-    let mut regime = Regime::new();
-    regime.add_decree(supreme);
-    regime.add_decree(frontmatter);
-
-    let path = Utf8Path::new("README.md");
-    let sources = [Source { path, text: "x" }];
-
-    let diags = regime.enforce(&sources).unwrap();
+    let diags = enforce_file(&regime, "README.md", "x");
     assert!(diags.iter().any(|d| d.rule == "supreme/hit"));
     assert!(diags.iter().any(|d| d.rule == "frontmatter/hit"));
 }
 
 #[test]
 fn enforce_golang_shadows_supreme_for_go_files() {
-    let supreme: BoxDecree = Box::new(MockDecree::simple("supreme", vec![], "supreme/hit"));
     let golang: BoxDecree = Box::new(MockDecree::simple(
         "golang",
         vec!["go".into()],
         "golang/hit",
     ));
+    let regime = regime_of([supreme_hit(), golang]);
 
-    let mut regime = Regime::new();
-    regime.add_decree(supreme);
-    regime.add_decree(golang);
-
-    let path = Utf8Path::new("main.go");
-    let sources = [Source {
-        path,
-        text: "package main",
-    }];
-
-    let diags = regime.enforce(&sources).unwrap();
+    let diags = enforce_file(&regime, "main.go", "package main");
     assert!(
         diags.iter().any(|d| d.rule == "golang/hit"),
         "golang should run on .go files"
@@ -310,18 +278,9 @@ fn enforce_golang_shadows_supreme_for_go_files() {
 
 #[test]
 fn enforce_supreme_runs_on_go_files_when_golang_not_loaded() {
-    let supreme: BoxDecree = Box::new(MockDecree::simple("supreme", vec![], "supreme/hit"));
+    let regime = regime_of([supreme_hit()]);
 
-    let mut regime = Regime::new();
-    regime.add_decree(supreme);
-
-    let path = Utf8Path::new("main.go");
-    let sources = [Source {
-        path,
-        text: "package main",
-    }];
-
-    let diags = regime.enforce(&sources).unwrap();
+    let diags = enforce_file(&regime, "main.go", "package main");
     assert!(
         diags.iter().any(|d| d.rule == "supreme/hit"),
         "supreme should run when no golang decree loaded"
@@ -338,18 +297,10 @@ fn enforce_all_shadowers_work() {
         ("rust", "rs", "rust/hit"),
         ("python", "py", "python/hit"),
     ] {
-        let supreme: BoxDecree = Box::new(MockDecree::simple("supreme", vec![], "supreme/hit"));
         let lang: BoxDecree = Box::new(MockDecree::simple(name, vec![ext.into()], rule));
+        let regime = regime_of([supreme_hit(), lang]);
 
-        let mut regime = Regime::new();
-        regime.add_decree(supreme);
-        regime.add_decree(lang);
-
-        let path_str = format!("test.{ext}");
-        let path = Utf8Path::new(&path_str);
-        let sources = [Source { path, text: "x" }];
-
-        let diags = regime.enforce(&sources).unwrap();
+        let diags = enforce_file(&regime, &format!("test.{ext}"), "x");
         assert!(
             diags.iter().any(|d| d.rule == rule),
             "{name} should run on .{ext} files"
@@ -372,14 +323,10 @@ fn enforce_matches_by_filename() {
         skip: vec![],
         rule: "ruby/hit",
     });
-
-    let mut regime = Regime::new();
-    regime.add_decree(ruby);
+    let regime = regime_of([ruby]);
 
     // Test matching by filename
-    let path = Utf8Path::new("Gemfile");
-    let sources = [Source { path, text: "x" }];
-    let diags = regime.enforce(&sources).unwrap();
+    let diags = enforce_file(&regime, "Gemfile", "x");
     assert!(
         diags.iter().any(|d| d.rule == "ruby/hit"),
         "ruby should match Gemfile by filename"
@@ -388,21 +335,10 @@ fn enforce_matches_by_filename() {
 
 #[test]
 fn enforce_skips_skip_filenames() {
-    let ruby: BoxDecree = Box::new(MockDecree {
-        name: "ruby",
-        exts: vec!["rb".into()],
-        filenames: vec!["Gemfile".into()],
-        skip: vec!["Gemfile.lock".into()],
-        rule: "ruby/hit",
-    });
-
-    let mut regime = Regime::new();
-    regime.add_decree(ruby);
+    let regime = regime_of([ruby_with_lockfile()]);
 
     // Gemfile.lock should be owned but not linted
-    let path = Utf8Path::new("Gemfile.lock");
-    let sources = [Source { path, text: "x" }];
-    let diags = regime.enforce(&sources).unwrap();
+    let diags = enforce_file(&regime, "Gemfile.lock", "x");
     assert!(
         diags.is_empty(),
         "Gemfile.lock should be skipped (owned but not linted)"
@@ -411,23 +347,10 @@ fn enforce_skips_skip_filenames() {
 
 #[test]
 fn enforce_skip_filenames_prevents_supreme() {
-    let supreme: BoxDecree = Box::new(MockDecree::simple("supreme", vec![], "supreme/hit"));
-    let ruby: BoxDecree = Box::new(MockDecree {
-        name: "ruby",
-        exts: vec!["rb".into()],
-        filenames: vec!["Gemfile".into()],
-        skip: vec!["Gemfile.lock".into()],
-        rule: "ruby/hit",
-    });
-
-    let mut regime = Regime::new();
-    regime.add_decree(supreme);
-    regime.add_decree(ruby);
+    let regime = regime_of([supreme_hit(), ruby_with_lockfile()]);
 
     // Gemfile.lock should not be linted by supreme either
-    let path = Utf8Path::new("Gemfile.lock");
-    let sources = [Source { path, text: "x" }];
-    let diags = regime.enforce(&sources).unwrap();
+    let diags = enforce_file(&regime, "Gemfile.lock", "x");
 
     // Supreme doesn't have Gemfile.lock in skip, so it would lint it
     // BUT the file doesn't match supreme's filename pattern (empty = all)
@@ -444,23 +367,10 @@ fn enforce_skip_filenames_prevents_supreme() {
 
 #[test]
 fn enforce_filename_shadows_supreme() {
-    let supreme: BoxDecree = Box::new(MockDecree::simple("supreme", vec![], "supreme/hit"));
-    let golang: BoxDecree = Box::new(MockDecree {
-        name: "golang",
-        exts: vec!["go".into()],
-        filenames: vec!["go.mod".into()],
-        skip: vec!["go.sum".into()],
-        rule: "golang/hit",
-    });
-
-    let mut regime = Regime::new();
-    regime.add_decree(supreme);
-    regime.add_decree(golang);
+    let regime = regime_of([supreme_hit(), golang_with_modfile()]);
 
     // go.mod should be handled by golang and shadow supreme
-    let path = Utf8Path::new("go.mod");
-    let sources = [Source { path, text: "x" }];
-    let diags = regime.enforce(&sources).unwrap();
+    let diags = enforce_file(&regime, "go.mod", "x");
     assert!(
         diags.iter().any(|d| d.rule == "golang/hit"),
         "golang should match go.mod"
@@ -473,20 +383,9 @@ fn enforce_filename_shadows_supreme() {
 
 #[test]
 fn enforce_golang_skips_go_sum() {
-    let golang: BoxDecree = Box::new(MockDecree {
-        name: "golang",
-        exts: vec!["go".into()],
-        filenames: vec!["go.mod".into()],
-        skip: vec!["go.sum".into()],
-        rule: "golang/hit",
-    });
-
-    let mut regime = Regime::new();
-    regime.add_decree(golang);
+    let regime = regime_of([golang_with_modfile()]);
 
     // go.sum should be skipped
-    let path = Utf8Path::new("go.sum");
-    let sources = [Source { path, text: "x" }];
-    let diags = regime.enforce(&sources).unwrap();
+    let diags = enforce_file(&regime, "go.sum", "x");
     assert!(diags.is_empty(), "go.sum should be skipped by golang");
 }

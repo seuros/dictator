@@ -12,7 +12,8 @@ use std::sync::{Arc, Mutex};
 use crate::mcp::regime::init_regime_from_config;
 use crate::mcp::state::{DEFAULT_STALINT_LIMIT, ServerState};
 use crate::mcp::utils::{
-    byte_to_line_col, collect_files, current_dir_or_default, log_to_file, make_snippet,
+    byte_to_line_col, collect_files, current_dir_or_default, diagnostic_snippet, log_to_file,
+    start_progress, step_progress,
 };
 
 /// Handle stalint tool
@@ -110,17 +111,11 @@ pub fn handle_stalint(
     all_files.sort_unstable();
 
     // Start progress tracking
-    let total = f64::from(u32::try_from(all_files.len()).unwrap_or(u32::MAX));
-    if let Some(progress) = progress {
-        progress.report(0.0, Some(total), Some("stalint".into()));
-    }
+    let total = start_progress(progress, all_files.len(), "stalint");
 
     for (file_idx, file) in all_files.iter().enumerate() {
         // Update progress
-        if let Some(progress) = progress {
-            let current = f64::from(u32::try_from(file_idx + 1).unwrap_or(u32::MAX));
-            progress.report(current, Some(total), None);
-        }
+        step_progress(progress, file_idx, total);
 
         let Ok(text) = std::fs::read_to_string(file) else {
             continue;
@@ -146,11 +141,7 @@ pub fn handle_stalint(
             });
             for diag in &diags {
                 let (line, col) = byte_to_line_col(&text, diag.span.start);
-                let snippet = if diag.rule == dictator_core::classified::CLASSIFIED_RULE {
-                    String::new()
-                } else {
-                    make_snippet(&text, &diag.span, 160)
-                };
+                let snippet = diagnostic_snippet(&text, diag);
                 if single_file {
                     all_violations.push(serde_json::json!({
                         "line": line,

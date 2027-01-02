@@ -102,6 +102,29 @@ pub fn selector_from_flags(diff: Option<&str>, staged: bool) -> Result<Option<Di
     }
 }
 
+/// Paths to scan and, under `--diff`/`--staged`, the lines they are scoped to.
+pub fn scoped_paths(
+    paths: &[Utf8PathBuf],
+    diff: Option<&str>,
+    staged: bool,
+    context: usize,
+) -> Result<(Vec<Utf8PathBuf>, Option<ChangedLines>)> {
+    let selector = selector_from_flags(diff, staged)?;
+    let paths = crate::files::resolve_paths(paths, selector.is_some())?;
+    let changed = selector
+        .as_ref()
+        .map(|sel| changed_lines(sel, &paths, context))
+        .transpose()?;
+    Ok((paths, changed))
+}
+
+fn push_pathspec(args: &mut Vec<String>, paths: &[Utf8PathBuf]) {
+    if !paths.is_empty() {
+        args.push("--".into());
+        args.extend(paths.iter().map(ToString::to_string));
+    }
+}
+
 /// Lines added or modified by `selector`, restricted to `paths`. `context`
 /// grows every hunk by N lines on each side.
 ///
@@ -133,10 +156,7 @@ pub fn changed_lines(
         DiffSelector::Base(rev) => args.push(resolve_base(rev)?),
     }
 
-    if !paths.is_empty() {
-        args.push("--".into());
-        args.extend(paths.iter().map(ToString::to_string));
-    }
+    push_pathspec(&mut args, paths);
 
     let patch = git(&args)?;
 
@@ -173,10 +193,7 @@ fn untracked_files(paths: &[Utf8PathBuf]) -> Result<Vec<Utf8PathBuf>> {
         "--exclude-standard".to_string(),
         "--full-name".to_string(),
     ];
-    if !paths.is_empty() {
-        args.push("--".into());
-        args.extend(paths.iter().map(ToString::to_string));
-    }
+    push_pathspec(&mut args, paths);
     Ok(git(&args)?.lines().map(Utf8PathBuf::from).collect())
 }
 

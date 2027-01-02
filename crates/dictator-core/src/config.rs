@@ -137,22 +137,43 @@ pub struct LinterConfig {
 // Note: garde requires `&Option<T>` and `&()` signatures - clippy lints suppressed
 // ============================================================================
 
+#[allow(clippy::ref_option)]
+fn validate_choice(value: &Option<String>, allowed: &[&str], problem: &str) -> garde::Result {
+    match value {
+        Some(v) if !allowed.contains(&v.as_str()) => {
+            Err(garde::Error::new(format!("'{v}' {problem}")))
+        }
+        _ => Ok(()),
+    }
+}
+
+#[allow(clippy::ref_option)]
+fn validate_range(
+    value: &Option<usize>,
+    range: std::ops::RangeInclusive<usize>,
+    common: &str,
+) -> garde::Result {
+    match value {
+        Some(v) if !range.contains(v) => Err(garde::Error::new(format!(
+            "{v} is outside the range {}-{} - common values are {common}",
+            range.start(),
+            range.end()
+        ))),
+        _ => Ok(()),
+    }
+}
+
 #[allow(
     clippy::ref_option,
     clippy::trivially_copy_pass_by_ref,
     clippy::option_if_let_else
 )]
 fn validate_whitespace_policy(value: &Option<String>, _ctx: &()) -> garde::Result {
-    if let Some(v) = value {
-        match v.as_str() {
-            "deny" | "allow" => Ok(()),
-            _ => Err(garde::Error::new(format!(
-                "'{v}' is not a valid policy - try 'deny' or 'allow'"
-            ))),
-        }
-    } else {
-        Ok(())
-    }
+    validate_choice(
+        value,
+        &["deny", "allow"],
+        "is not a valid policy - try 'deny' or 'allow'",
+    )
 }
 
 #[allow(
@@ -161,16 +182,11 @@ fn validate_whitespace_policy(value: &Option<String>, _ctx: &()) -> garde::Resul
     clippy::option_if_let_else
 )]
 fn validate_tabs_vs_spaces(value: &Option<String>, _ctx: &()) -> garde::Result {
-    if let Some(v) = value {
-        match v.as_str() {
-            "tabs" | "spaces" | "either" => Ok(()),
-            _ => Err(garde::Error::new(format!(
-                "'{v}' is not valid - use 'tabs', 'spaces', or 'either'"
-            ))),
-        }
-    } else {
-        Ok(())
-    }
+    validate_choice(
+        value,
+        &["tabs", "spaces", "either"],
+        "is not valid - use 'tabs', 'spaces', or 'either'",
+    )
 }
 
 #[allow(
@@ -179,16 +195,11 @@ fn validate_tabs_vs_spaces(value: &Option<String>, _ctx: &()) -> garde::Result {
     clippy::option_if_let_else
 )]
 fn validate_newline_policy(value: &Option<String>, _ctx: &()) -> garde::Result {
-    if let Some(v) = value {
-        match v.as_str() {
-            "require" | "allow" => Ok(()),
-            _ => Err(garde::Error::new(format!(
-                "'{v}' is not valid - use 'require' or 'allow'"
-            ))),
-        }
-    } else {
-        Ok(())
-    }
+    validate_choice(
+        value,
+        &["require", "allow"],
+        "is not valid - use 'require' or 'allow'",
+    )
 }
 
 #[allow(
@@ -197,16 +208,11 @@ fn validate_newline_policy(value: &Option<String>, _ctx: &()) -> garde::Result {
     clippy::option_if_let_else
 )]
 fn validate_line_endings(value: &Option<String>, _ctx: &()) -> garde::Result {
-    if let Some(v) = value {
-        match v.as_str() {
-            "lf" | "crlf" | "either" => Ok(()),
-            _ => Err(garde::Error::new(format!(
-                "'{v}' is not valid - use 'lf', 'crlf', or 'either'"
-            ))),
-        }
-    } else {
-        Ok(())
-    }
+    validate_choice(
+        value,
+        &["lf", "crlf", "either"],
+        "is not valid - use 'lf', 'crlf', or 'either'",
+    )
 }
 
 #[allow(
@@ -215,17 +221,7 @@ fn validate_line_endings(value: &Option<String>, _ctx: &()) -> garde::Result {
     clippy::option_if_let_else
 )]
 fn validate_tab_width(value: &Option<usize>, _ctx: &()) -> garde::Result {
-    if let Some(v) = value {
-        if *v >= 1 && *v <= 16 {
-            Ok(())
-        } else {
-            Err(garde::Error::new(format!(
-                "{v} is outside the range 1-16 - common values are 2, 4, or 8"
-            )))
-        }
-    } else {
-        Ok(())
-    }
+    validate_range(value, 1..=16, "2, 4, or 8")
 }
 
 #[allow(
@@ -234,17 +230,7 @@ fn validate_tab_width(value: &Option<usize>, _ctx: &()) -> garde::Result {
     clippy::option_if_let_else
 )]
 fn validate_max_line_length(value: &Option<usize>, _ctx: &()) -> garde::Result {
-    if let Some(v) = value {
-        if *v >= 40 && *v <= 500 {
-            Ok(())
-        } else {
-            Err(garde::Error::new(format!(
-                "{v} is outside the range 40-500 - common values are 80, 100, or 120"
-            )))
-        }
-    } else {
-        Ok(())
-    }
+    validate_range(value, 40..=500, "80, 100, or 120")
 }
 
 #[allow(
@@ -253,18 +239,10 @@ fn validate_max_line_length(value: &Option<usize>, _ctx: &()) -> garde::Result {
     clippy::option_if_let_else
 )]
 fn validate_max_lines(value: &Option<usize>, _ctx: &()) -> garde::Result {
-    if let Some(v) = value {
-        if *v == 0 || (50..=5000).contains(v) {
-            Ok(())
-        } else {
-            Err(garde::Error::new(format!(
-                "{v} is outside the range 50-5000 - common values are 300, 400, or 500 \
-                 (0 disables the check)"
-            )))
-        }
-    } else {
-        Ok(())
+    if *value == Some(0) {
+        return Ok(());
     }
+    validate_range(value, 50..=5000, "300, 400, or 500 (0 disables the check)")
 }
 
 #[allow(
@@ -273,16 +251,11 @@ fn validate_max_lines(value: &Option<usize>, _ctx: &()) -> garde::Result {
     clippy::option_if_let_else
 )]
 fn validate_rust_edition(value: &Option<String>, _ctx: &()) -> garde::Result {
-    if let Some(v) = value {
-        match v.as_str() {
-            "2015" | "2018" | "2021" | "2024" => Ok(()),
-            _ => Err(garde::Error::new(format!(
-                "'{v}' is not a valid Rust edition - use '2015', '2018', '2021', or '2024'"
-            ))),
-        }
-    } else {
-        Ok(())
-    }
+    validate_choice(
+        value,
+        &["2015", "2018", "2021", "2024"],
+        "is not a valid Rust edition - use '2015', '2018', '2021', or '2024'",
+    )
 }
 
 #[allow(

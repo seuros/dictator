@@ -10,9 +10,9 @@ use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use crate::cli::{OutputFormat, WatchArgs};
-use crate::config::{load_config, load_dictate_config};
+use crate::config::{load_dictate_config, resolve_format};
 use crate::output::{SerializableDiagnostic, byte_to_line_col, print_diagnostic};
-use crate::regime::init_regime_for_watch;
+use crate::regime::{add_configured_wasm_decrees, init_regime_for_watch};
 
 /// Timeout duration for receiving events from the file watcher in watch mode.
 /// Controls how often we check if there are pending file changes.
@@ -23,36 +23,14 @@ pub fn run_watch(
     config_path: Option<Utf8PathBuf>,
     profile: Option<String>,
 ) -> Result<()> {
-    let cfg = load_config(config_path.as_ref())?;
-    let format = match args.format.as_deref() {
-        Some(raw) => raw.parse().map_err(anyhow::Error::msg)?,
-        None => cfg.format.unwrap_or(OutputFormat::Human),
-    };
+    let format = resolve_format(args.format.as_deref(), config_path.as_ref())?;
 
     let decree_config = load_dictate_config(config_path.as_ref(), profile.as_deref())?;
 
     // Load native decrees
     let mut regime = init_regime_for_watch(decree_config.as_ref());
 
-    // Load custom WASM decrees from config
-    if let Some(ref config) = decree_config {
-        for (name, settings) in &config.decree {
-            // Skip built-in native decrees
-            if matches!(
-                name.as_str(),
-                "supreme" | "ruby" | "typescript" | "golang" | "rust" | "python" | "frontmatter"
-            ) {
-                continue;
-            }
-
-            // Load custom decree if path provided and enabled
-            if let Some(ref path) = settings.path
-                && settings.enabled.unwrap_or(true)
-            {
-                regime.add_wasm_decree(path)?;
-            }
-        }
-    }
+    add_configured_wasm_decrees(&mut regime, decree_config.as_ref())?;
 
     // Load any additional decrees from CLI
     #[cfg(feature = "wasm-loader")]

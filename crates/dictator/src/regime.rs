@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use anyhow::Result;
 use dictator_core::{DecreeSettings, DictateConfig, Regime};
 use dictator_decree_abi::BoxDecree;
 use dictator_supreme::SupremeConfig;
@@ -176,6 +177,33 @@ fn load_frontmatter_decree(
     } else {
         regime.add_decree(dictator_frontmatter::init_decree());
     }
+}
+
+/// Load custom WASM decrees from config
+pub(crate) fn add_configured_wasm_decrees(
+    regime: &mut Regime,
+    decree_config: Option<&DictateConfig>,
+) -> Result<()> {
+    if let Some(config) = decree_config {
+        for (name, settings) in &config.decree {
+            // Skip built-in native decrees
+            if matches!(
+                name.as_str(),
+                "supreme" | "ruby" | "typescript" | "golang" | "rust" | "python" | "frontmatter"
+            ) {
+                continue;
+            }
+
+            // Load custom decree if path provided and enabled
+            if let Some(ref path) = settings.path
+                && settings.enabled.unwrap_or(true)
+            {
+                regime.add_wasm_decree(path)?;
+            }
+        }
+    }
+
+    Ok(())
 }
 
 /// Initialize regime with all decrees for watch mode (all file types supported)

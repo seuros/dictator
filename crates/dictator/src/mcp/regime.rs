@@ -5,7 +5,7 @@ use dictator_core::{DictateConfig, Regime, Source};
 use serde_json::Value;
 use std::collections::HashMap;
 
-use super::utils::{collect_files, current_dir_or_default, make_snippet};
+use super::utils::{collect_files, current_dir_or_default, diagnostic_snippet};
 
 /// Run stalint check and return violations
 pub fn run_stalint_check(paths: &[String]) -> Vec<Value> {
@@ -35,11 +35,7 @@ pub fn run_stalint_check(paths: &[String]) -> Vec<Value> {
 
             if let Ok(diags) = regime.enforce(&[source]) {
                 for diag in &diags {
-                    let snippet = if diag.rule == dictator_core::classified::CLASSIFIED_RULE {
-                        String::new()
-                    } else {
-                        make_snippet(&text, &diag.span, 160)
-                    };
+                    let snippet = diagnostic_snippet(&text, diag);
                     violations.push(serde_json::json!({
                         "file": path_str,
                         "rule": diag.rule,

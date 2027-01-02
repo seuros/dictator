@@ -20,28 +20,41 @@ pub fn lint_cargo_toml(source: &str, config: &RustConfig) -> Diagnostics {
     diags
 }
 
-/// Check Cargo.toml edition against minimum required
-fn check_cargo_edition(source: &str, min_edition: &str, diags: &mut Diagnostics) {
-    // Simple line-based parsing to find edition
-    let mut found_edition: Option<(String, usize, usize)> = None;
-
+/// Find `key`'s value and line span; `None` when it is inherited from the workspace
+fn find_declared(source: &str, key: &str) -> Option<Option<(String, usize, usize)>> {
+    // Simple line-based parsing to find the key
     for (line_idx, line) in source.lines().enumerate() {
         let trimmed = line.trim();
+        let Some(rest) = trimmed.strip_prefix(key) else {
+            continue;
+        };
         // Skip workspace inheritance: edition.workspace = true
-        if trimmed.starts_with("edition.workspace") {
-            return; // Can't validate without parsing workspace Cargo.toml
+        if rest.starts_with(".workspace") {
+            return None; // Can't validate without parsing workspace Cargo.toml
         }
-        if trimmed.starts_with("edition") && !trimmed.contains(".workspace") {
-            // Parse: edition = "2021" or edition="2021"
-            if let Some(eq_pos) = trimmed.find('=') {
-                let value_part = trimmed[eq_pos + 1..].trim();
-                let edition = value_part.trim_matches('"').trim_matches('\'').trim();
-                let line_start: usize = source.lines().take(line_idx).map(|l| l.len() + 1).sum();
-                found_edition = Some((edition.to_string(), line_start, line_start + line.len()));
-                break;
-            }
+        // Parse: edition = "2021" or edition="2021"
+        if !trimmed.contains(".workspace")
+            && let Some(eq_pos) = trimmed.find('=')
+        {
+            let value_part = trimmed[eq_pos + 1..].trim();
+            let value = value_part.trim_matches('"').trim_matches('\'').trim();
+            let line_start: usize = source.lines().take(line_idx).map(|l| l.len() + 1).sum();
+            return Some(Some((
+                value.to_string(),
+                line_start,
+                line_start + line.len(),
+            )));
         }
     }
+
+    Some(None)
+}
+
+/// Check Cargo.toml edition against minimum required
+fn check_cargo_edition(source: &str, min_edition: &str, diags: &mut Diagnostics) {
+    let Some(found_edition) = find_declared(source, "edition") else {
+        return;
+    };
 
     match found_edition {
         Some((edition, start, end)) => {
@@ -80,25 +93,9 @@ fn edition_ord(edition: &str) -> u32 {
 
 /// Check Cargo.toml rust-version against minimum required
 fn check_rust_version(source: &str, min_version: &str, diags: &mut Diagnostics) {
-    let mut found_version: Option<(String, usize, usize)> = None;
-
-    for (line_idx, line) in source.lines().enumerate() {
-        let trimmed = line.trim();
-        // Skip workspace inheritance: rust-version.workspace = true
-        if trimmed.starts_with("rust-version.workspace") {
-            return; // Can't validate without parsing workspace Cargo.toml
-        }
-        if trimmed.starts_with("rust-version")
-            && !trimmed.contains(".workspace")
-            && let Some(eq_pos) = trimmed.find('=')
-        {
-            let value_part = trimmed[eq_pos + 1..].trim();
-            let version = value_part.trim_matches('"').trim_matches('\'').trim();
-            let line_start: usize = source.lines().take(line_idx).map(|l| l.len() + 1).sum();
-            found_version = Some((version.to_string(), line_start, line_start + line.len()));
-            break;
-        }
-    }
+    let Some(found_version) = find_declared(source, "rust-version") else {
+        return;
+    };
 
     match found_version {
         Some((version, start, end)) => {

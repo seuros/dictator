@@ -1,5 +1,7 @@
 #![warn(rust_2024_compatibility, clippy::all)]
 
+pub mod c_source;
+
 use serde::{Deserialize, Serialize};
 
 /// ABI version for decree compatibility checking.

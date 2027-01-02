@@ -35,6 +35,14 @@ pub fn load_config(path: Option<&Utf8PathBuf>) -> Result<ConfigFile> {
     }
 }
 
+pub fn resolve_format(raw: Option<&str>, path: Option<&Utf8PathBuf>) -> Result<OutputFormat> {
+    let cfg = load_config(path)?;
+    match raw {
+        Some(raw) => raw.parse().map_err(anyhow::Error::msg),
+        None => Ok(cfg.format.unwrap_or(OutputFormat::Human)),
+    }
+}
+
 pub fn load_dictate_config(
     path: Option<&Utf8PathBuf>,
     profile: Option<&str>,

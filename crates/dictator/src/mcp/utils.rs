@@ -1,5 +1,6 @@
 //! File collection, path utilities, and helper functions.
 
+use mcp_host::managers::progress::Progress;
 use mcp_host::protocol::types::{JsonRpcError, JsonRpcResponse};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -267,6 +268,32 @@ pub fn allowed_paths_within_cwd(
 #[must_use]
 pub fn to_json_string<T: Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap_or_default()
+}
+
+/// Announce `count` steps under `label` and return the total to report against.
+pub fn start_progress(progress: Option<&Progress>, count: usize, label: &str) -> f64 {
+    let total = f64::from(u32::try_from(count).unwrap_or(u32::MAX));
+    if let Some(progress) = progress {
+        progress.report(0.0, Some(total), Some(label.into()));
+    }
+    total
+}
+
+/// Report that step `idx` (zero-based) of `total` has started.
+pub fn step_progress(progress: Option<&Progress>, idx: usize, total: f64) {
+    if let Some(progress) = progress {
+        let current = f64::from(u32::try_from(idx + 1).unwrap_or(u32::MAX));
+        progress.report(current, Some(total), None);
+    }
+}
+
+/// Snippet for `diag`, withheld for classified files.
+pub fn diagnostic_snippet(source: &str, diag: &dictator_decree_abi::Diagnostic) -> String {
+    if diag.rule == dictator_core::classified::CLASSIFIED_RULE {
+        String::new()
+    } else {
+        make_snippet(source, &diag.span, 160)
+    }
 }
 
 /// Build a sanitized single-line snippet around the diagnostic span.

@@ -9,21 +9,21 @@ use std::fs;
 use crate::cli::DictateArgs;
 use crate::config::load_dictate_config;
 use crate::diff::{self, ChangedLines};
-use crate::files::{collect_all_files, resolve_paths};
+use crate::files::collect_all_files;
 use crate::interactive::InteractiveFixer;
-use crate::regime::init_regime_for_files;
+use crate::regime::{add_configured_wasm_decrees, init_regime_for_files};
 
 pub fn run_dictate(
     args: DictateArgs,
     config_path: Option<Utf8PathBuf>,
     profile: Option<String>,
 ) -> Result<()> {
-    let selector = diff::selector_from_flags(args.diff.as_deref(), args.staged)?;
-    let paths = resolve_paths(&args.paths, selector.is_some())?;
-    let changed = selector
-        .as_ref()
-        .map(|sel| diff::changed_lines(sel, &paths, args.diff_context))
-        .transpose()?;
+    let (paths, changed) = diff::scoped_paths(
+        &args.paths,
+        args.diff.as_deref(),
+        args.staged,
+        args.diff_context,
+    )?;
 
     if args.interactive {
         run_interactive_dictate(&paths, changed, config_path, profile)
@@ -74,23 +74,7 @@ fn run_batch_dictate(
     let file_types = crate::files::detect_file_types(&files);
     let mut regime = init_regime_for_files(&file_types, decree_config.as_ref());
 
-    // Load custom WASM decrees from config
-    if let Some(ref config) = decree_config {
-        for (name, settings) in &config.decree {
-            if matches!(
-                name.as_str(),
-                "supreme" | "ruby" | "typescript" | "golang" | "rust" | "python" | "frontmatter"
-            ) {
-                continue;
-            }
-
-            if let Some(ref path) = settings.path
-                && settings.enabled.unwrap_or(true)
-            {
-                regime.add_wasm_decree(path)?;
-            }
-        }
-    }
+    add_configured_wasm_decrees(&mut regime, decree_config.as_ref())?;
 
     let scope = changed.map(|c| diff::Scope::new(c, regime.file_scope_rules()));
 

@@ -11,15 +11,13 @@ pub(crate) fn check_die_usage(
     offset: usize,
     diags: &mut Diagnostics,
 ) {
-    if let Some(col) = find_bare_call(clean, "die") {
-        push_diag(
-            decree,
-            diags,
-            "die-usage",
-            "die() halts the system; use only for unrecoverable errors".to_string(),
-            offset,
-            col,
-            col + "die".len(),
-        );
-    }
+    flag_bare_call(
+        decree,
+        clean,
+        offset,
+        diags,
+        "die",
+        "die-usage",
+        "die() halts the system; use only for unrecoverable errors",
+    );
 }

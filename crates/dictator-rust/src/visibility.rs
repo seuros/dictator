@@ -1,9 +1,8 @@
 //! Visibility ordering checks (pub items before private).
 
 use dictator_decree_abi::{Diagnostic, Diagnostics, Span};
+use dictator_supreme::is_slash_comment_line;
 use memchr::memchr_iter;
-
-use crate::counting::is_comment_only_line;
 
 /// Rule 2: Visibility ordering - pub items should come before private items
 pub fn check_visibility_ordering(source: &str, diags: &mut Diagnostics) {
@@ -57,7 +56,7 @@ pub fn check_visibility_ordering(source: &str, diags: &mut Diagnostics) {
         }
 
         // Check visibility within struct/impl
-        if (in_struct || in_impl) && !trimmed.is_empty() && !is_comment_only_line(trimmed) {
+        if (in_struct || in_impl) && !trimmed.is_empty() && !is_slash_comment_line(trimmed) {
             let is_pub = trimmed.starts_with("pub ");
             let is_field_or_method = is_struct_field_or_impl_item(trimmed);
 

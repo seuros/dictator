@@ -36,6 +36,36 @@ pub fn count_code_lines(source: &str, is_comment_only: impl Fn(&str) -> bool) ->
     code_lines
 }
 
+/// Check if a line is comment-only (// or /* */ style)
+#[must_use]
+pub fn is_slash_comment_line(trimmed: &str) -> bool {
+    trimmed.starts_with("//") || trimmed.starts_with("/*") || trimmed.starts_with('*')
+}
+
+/// Report `rule` when `source` has more than `max_lines` code lines, naming what was `excluded`.
+pub fn check_file_line_count(
+    source: &str,
+    max_lines: usize,
+    rule: &str,
+    excluded: &str,
+    is_comment_only: impl Fn(&str) -> bool,
+    diags: &mut Diagnostics,
+) {
+    if max_lines == 0 {
+        return; // max_lines = 0 disables the check
+    }
+    let code_lines = count_code_lines(source, is_comment_only);
+
+    if code_lines > max_lines {
+        diags.push(Diagnostic {
+            rule: rule.to_string(),
+            message: format!("File has {code_lines} code lines (max {max_lines}, {excluded})"),
+            enforced: false,
+            span: Span::new(0, source.len().min(100)),
+        });
+    }
+}
+
 /// Drop `line-too-long` diagnostics that land on comment-only lines.
 ///
 /// `rule` is the fully-qualified rule id (e.g. `"rust/line-too-long"`) and

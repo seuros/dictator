@@ -10,7 +10,7 @@ pub(crate) fn check_keyword_space_before_paren(
     diags: &mut Diagnostics,
 ) {
     for keyword in ["if", "while", "for", "switch", "return"] {
-        if let Some(col) = find_keyword_without_space(clean_line, keyword) {
+        if let Some(col) = find_bare_call(clean_line, keyword) {
             push_diag(
                 decree,
                 diags,

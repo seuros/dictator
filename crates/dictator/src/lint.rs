@@ -9,33 +9,29 @@ use std::fs;
 use std::sync::{Arc, Mutex};
 
 use crate::cli::{LintArgs, OutputFormat};
-use crate::config::{load_config, load_dictate_config};
+use crate::config::{load_dictate_config, resolve_format};
 use crate::dictate::fix_source;
 use crate::diff;
-use crate::files::{collect_all_files, detect_file_types, resolve_paths};
+use crate::files::{collect_all_files, detect_file_types};
 use crate::output::{
     SerializableDiagnostic, byte_to_line_col, print_diagnostic, print_github_annotation,
     print_persona_summary,
 };
-use crate::regime::init_regime_for_files;
+use crate::regime::{add_configured_wasm_decrees, init_regime_for_files};
 
 pub fn run_once(
     args: LintArgs,
     config_path: Option<Utf8PathBuf>,
     profile: Option<String>,
 ) -> Result<()> {
-    let cfg = load_config(config_path.as_ref())?;
-    let format = match args.format.as_deref() {
-        Some(raw) => raw.parse().map_err(anyhow::Error::msg)?,
-        None => cfg.format.unwrap_or(OutputFormat::Human),
-    };
+    let format = resolve_format(args.format.as_deref(), config_path.as_ref())?;
 
-    let selector = diff::selector_from_flags(args.diff.as_deref(), args.staged)?;
-    let paths = resolve_paths(&args.paths, selector.is_some())?;
-    let changed = selector
-        .as_ref()
-        .map(|sel| diff::changed_lines(sel, &paths, args.diff_context))
-        .transpose()?;
+    let (paths, changed) = diff::scoped_paths(
+        &args.paths,
+        args.diff.as_deref(),
+        args.staged,
+        args.diff_context,
+    )?;
 
     let mut files = collect_all_files(&paths)?;
     if let Some(changed) = &changed {
@@ -57,25 +53,7 @@ pub fn run_once(
     // Load native decrees based on detected file types
     let mut regime = init_regime_for_files(&file_types, decree_config.as_ref());
 
-    // Load custom WASM decrees from config
-    if let Some(ref config) = decree_config {
-        for (name, settings) in &config.decree {
-            // Skip built-in native decrees
-            if matches!(
-                name.as_str(),
-                "supreme" | "ruby" | "typescript" | "golang" | "rust" | "python" | "frontmatter"
-            ) {
-                continue;
-            }
-
-            // Load custom decree if path provided and enabled
-            if let Some(ref path) = settings.path
-                && settings.enabled.unwrap_or(true)
-            {
-                regime.add_wasm_decree(path)?;
-            }
-        }
-    }
+    add_configured_wasm_decrees(&mut regime, decree_config.as_ref())?;
 
     // Load any additional decrees from CLI
     #[cfg(feature = "wasm-loader")]

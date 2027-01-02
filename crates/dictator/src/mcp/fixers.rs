@@ -11,7 +11,7 @@ use std::fmt::Write;
 use std::path::Path;
 
 use super::regime::{init_regime, load_config};
-use super::utils::{collect_files, parse_arguments};
+use super::utils::{collect_files, parse_arguments, start_progress, step_progress};
 use crate::dictate::fix_source;
 
 /// Handle kimjongrails auto-fix: every enforced fix the workspace's decrees
@@ -51,17 +51,11 @@ pub fn handle_kimjongrails(
         .collect();
 
     // Start progress tracking
-    let total = f64::from(u32::try_from(all_files.len()).unwrap_or(u32::MAX));
-    if let Some(progress) = progress {
-        progress.report(0.0, Some(total), Some("dictator".into()));
-    }
+    let total = start_progress(progress, all_files.len(), "dictator");
 
     for (file_idx, file) in all_files.iter().enumerate() {
         // Update progress
-        if let Some(progress) = progress {
-            let current = f64::from(u32::try_from(file_idx + 1).unwrap_or(u32::MAX));
-            progress.report(current, Some(total), None);
-        }
+        step_progress(progress, file_idx, total);
 
         let Some(path) = Utf8Path::from_path(file) else {
             let _ = writeln!(log_output, "! Skipping non-UTF-8 path {}", file.display());

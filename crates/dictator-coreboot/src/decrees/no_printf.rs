@@ -10,15 +10,13 @@ pub(crate) fn check_no_printf(
     offset: usize,
     diags: &mut Diagnostics,
 ) {
-    if let Some(col) = find_bare_call(clean, "printf") {
-        push_diag(
-            decree,
-            diags,
-            "no-printf",
-            "printf() is not available in coreboot; use printk(BIOS_*, ...)".to_string(),
-            offset,
-            col,
-            col + "printf".len(),
-        );
-    }
+    flag_bare_call(
+        decree,
+        clean,
+        offset,
+        diags,
+        "printf",
+        "no-printf",
+        "printf() is not available in coreboot; use printk(BIOS_*, ...)",
+    );
 }

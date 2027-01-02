@@ -7,7 +7,10 @@ use memchr::memchr_iter;
 use std::collections::HashMap;
 
 mod text;
-pub use text::{check_indentation_consistency, count_code_lines, retain_long_line_diags};
+pub use text::{
+    check_file_line_count, check_indentation_consistency, count_code_lines, is_slash_comment_line,
+    retain_long_line_diags,
+};
 
 /// Supreme rules whose span is pinned to offset 0 or EOF, not an author line.
 pub const FILE_SCOPE_RULES: &[&str] = &[
@@ -378,6 +381,22 @@ pub fn init_decree_with_overrides(
     Box::new(Supreme::with_language_overrides(config, overrides))
 }
 
+fn tabs_vs_spaces_from(setting: Option<&str>) -> TabsOrSpaces {
+    setting.map_or(TabsOrSpaces::Spaces, |s| match s {
+        "tabs" => TabsOrSpaces::Tabs,
+        "spaces" => TabsOrSpaces::Spaces,
+        _ => TabsOrSpaces::Either,
+    })
+}
+
+fn line_endings_from(setting: Option<&str>) -> LineEnding {
+    setting.map_or(LineEnding::Lf, |s| match s {
+        "lf" => LineEnding::Lf,
+        "crlf" => LineEnding::Crlf,
+        _ => LineEnding::Either,
+    })
+}
+
 /// Convert `DecreeSettings` to `SupremeConfig`
 #[must_use]
 pub fn config_from_decree_settings(settings: &dictator_core::DecreeSettings) -> SupremeConfig {
@@ -387,14 +406,7 @@ pub fn config_from_decree_settings(settings: &dictator_core::DecreeSettings) -> 
             .trailing_whitespace
             .as_deref()
             .is_none_or(|s| s == "deny"),
-        tabs_vs_spaces: settings.tabs_vs_spaces.as_deref().map_or(
-            TabsOrSpaces::Spaces,
-            |s| match s {
-                "tabs" => TabsOrSpaces::Tabs,
-                "spaces" => TabsOrSpaces::Spaces,
-                _ => TabsOrSpaces::Either,
-            },
-        ),
+        tabs_vs_spaces: tabs_vs_spaces_from(settings.tabs_vs_spaces.as_deref()),
         final_newline: settings
             .final_newline
             .as_deref()
@@ -403,14 +415,7 @@ pub fn config_from_decree_settings(settings: &dictator_core::DecreeSettings) -> 
             .blank_line_whitespace
             .as_deref()
             .is_none_or(|s| s == "deny"),
-        line_endings: settings
-            .line_endings
-            .as_deref()
-            .map_or(LineEnding::Lf, |s| match s {
-                "lf" => LineEnding::Lf,
-                "crlf" => LineEnding::Crlf,
-                _ => LineEnding::Either,
-            }),
+        line_endings: line_endings_from(settings.line_endings.as_deref()),
     }
 }
 
@@ -429,15 +434,11 @@ pub fn merged_config(
             .as_deref()
             .or(base.trailing_whitespace.as_deref())
             .is_none_or(|s| s == "deny"),
-        tabs_vs_spaces: lang
-            .tabs_vs_spaces
-            .as_deref()
-            .or(base.tabs_vs_spaces.as_deref())
-            .map_or(TabsOrSpaces::Spaces, |s| match s {
-                "tabs" => TabsOrSpaces::Tabs,
-                "spaces" => TabsOrSpaces::Spaces,
-                _ => TabsOrSpaces::Either,
-            }),
+        tabs_vs_spaces: tabs_vs_spaces_from(
+            lang.tabs_vs_spaces
+                .as_deref()
+                .or(base.tabs_vs_spaces.as_deref()),
+        ),
         final_newline: lang
             .final_newline
             .as_deref()
@@ -448,15 +449,11 @@ pub fn merged_config(
             .as_deref()
             .or(base.blank_line_whitespace.as_deref())
             .is_none_or(|s| s == "deny"),
-        line_endings: lang
-            .line_endings
-            .as_deref()
-            .or(base.line_endings.as_deref())
-            .map_or(LineEnding::Lf, |s| match s {
-                "lf" => LineEnding::Lf,
-                "crlf" => LineEnding::Crlf,
-                _ => LineEnding::Either,
-            }),
+        line_endings: line_endings_from(
+            lang.line_endings
+                .as_deref()
+                .or(base.line_endings.as_deref()),
+        ),
     }
 }
 

@@ -11,15 +11,13 @@ pub(crate) fn check_free_is_noop(
     offset: usize,
     diags: &mut Diagnostics,
 ) {
-    if let Some(col) = find_bare_call(clean, "free") {
-        push_diag(
-            decree,
-            diags,
-            "free-is-noop",
-            "free() is a no-op in pre-RAM stages; memory is not reclaimed".to_string(),
-            offset,
-            col,
-            col + "free".len(),
-        );
-    }
+    flag_bare_call(
+        decree,
+        clean,
+        offset,
+        diags,
+        "free",
+        "free-is-noop",
+        "free() is a no-op in pre-RAM stages; memory is not reclaimed",
+    );
 }
